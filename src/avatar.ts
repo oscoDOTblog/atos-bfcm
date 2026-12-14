@@ -67,12 +67,15 @@ export function skater(jacket = 0xff4525) {
       trick: string,
       slide: boolean,
       pitch: number,
+      crouch = 0,
     ) {
       root.position.set(x, y, z)
       root.rotation.set(pitch, -yaw, -lean * 0.18, 'YXZ')
       const t = clamp(phase),
         pop = Math.sin(t * Math.PI)
-      body.position.y = pop * 0.32
+      // Keep the shoes on the deck as the rider lowers into the pop.
+      body.scale.y = 1 - 0.18 * crouch
+      body.position.y = pop * 0.32 + 0.19 * (1 - body.scale.y)
       body.rotation.z = -lean * 0.13
       spin.rotation.y = trick === 'Backside 360' ? t * Math.PI * 2 : slide ? Math.PI / 2 : 0
       deck.rotation.set(

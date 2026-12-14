@@ -1,0 +1,219 @@
+{
+  "sourceBuild": "BFCM 2026 / World-DnzF3G8R",
+  "units": "meters, seconds, degrees. Normal gravity. Test inputs isolate individual systems.",
+  "simulation": {
+    "stepSeconds": 0.02,
+    "bodyHeight": 1.55,
+    "bodyRadius": 0.22,
+    "bodyCenterOffsetY": 0.075,
+    "poseHeight": 1.7,
+    "substepDistance": 0.08,
+    "probes": {
+      "startAbove": 0.35,
+      "length": 0.65,
+      "cornerHalfWidth": 0.12,
+      "cornerHalfLength": 0.25,
+      "centerWeight": 2,
+      "cornerWeight": 1
+    }
+  },
+  "verticalAcceleration": {
+    "world": -30,
+    "ridingBeforeProjection": -13.734,
+    "air": -21.582,
+    "railBeforeProjection": -9.81,
+    "atlantisRiderScale": 0.5
+  },
+  "push": {
+    "strokeDuration": 0.575,
+    "contactTime": 0.2833,
+    "rollingBaseGain": 3.3,
+    "lowSpeedBaseGain": 2.3,
+    "heldTarget": 12,
+    "queuedTarget": 15,
+    "queuedGainMultiplier": 1.3,
+    "heldMinInterval": 0.6,
+    "heldMaxInterval": 4
+  },
+  "coast": {
+    "baseDrag": 0.42,
+    "slowExtraDrag": 0.3,
+    "brakeExtraDrag": 12,
+    "excessDragThreshold": 12,
+    "excessDragCoefficient": 0.5,
+    "softLimit": 22,
+    "overLimitDeceleration": 20
+  },
+  "crouch": {
+    "gainDelay": 0.25,
+    "minSpeed": 0.5,
+    "maxSlopeDegrees": 60,
+    "acceleration": 6,
+    "target": 15.5,
+    "taperFraction": 0.25,
+    "highSpeedDragScale": 0.65,
+    "enterSeconds": 0.3,
+    "exitSeconds": 0.15
+  },
+  "turn": {
+    "inputPower": 1.5,
+    "smoothingRate": 10,
+    "minimumSpeedForCalculation": 3,
+    "minimumRadius": 1.4,
+    "lateralAcceleration": 13,
+    "crouchMultiplier": 1.25,
+    "heldMultiplier": 1.5,
+    "heldRampSeconds": 1
+  },
+  "jump": {
+    "baseRise": 0.8,
+    "fullChargeSeconds": 0.5,
+    "chargedMultiplier": 1.26,
+    "railMultiplier": 1.35,
+    "recentRailSeconds": 0.5,
+    "edgeGrace": 0.25,
+    "requestLifetime": 0.3,
+    "landingBuffer": 0.1
+  },
+  "air": {
+    "spinDegreesPerSecond": 420,
+    "normalSpinResponse": 10,
+    "railSpinResponse": 30,
+    "predictionSampleSeconds": 0.04,
+    "defaultHorizonSeconds": 3,
+    "alignWindow": 0.6,
+    "alignLead": 0.06,
+    "alignRate": 360,
+    "landingSnapSeconds": 0.12,
+    "gripRecoverySeconds": 0.3
+  },
+  "rail": {
+    "takeoffMaxEffectiveOffset": 1,
+    "minimumRunout": 1.5,
+    "maximumAssistVelocityChange": 5,
+    "commitWindow": 0.25,
+    "grindDrag": 0.25,
+    "slideDrag": 1.2,
+    "sideExitThreshold": 0.3,
+    "sideExitImpulse": 3,
+    "hopLockout": 0.25
+  },
+  "boost": {
+    "acceleration": 60,
+    "speedTarget": 20,
+    "holdSeconds": 1,
+    "fadeSeconds": 1.5
+  },
+  "manual": {
+    "doublePressWindow": 0.175,
+    "minHold": 0.2,
+    "minimumTilt": 0.2,
+    "maximumTilt": 0.85,
+    "scoringDelayAfterActivation": 0.72
+  },
+  "scoring": {
+    "bankDelay": 3.36,
+    "repeatPenalty": 0.25,
+    "minimumFactor": 0.25,
+    "ollie": 50,
+    "flipPoints": {
+      "Kickflip": 200,
+      "Hardflip": 300,
+      "Impossible": 350,
+      "360 Flip": 400,
+      "360 Shuv-it": 250,
+      "Varial Kickflip": 300
+    },
+    "grabPoints": {
+      "Method": 250,
+      "Judo": 300,
+      "Mute": 200,
+      "Stalefish": 300,
+      "Indy": 200,
+      "Tail Grab": 200,
+      "Melon": 250,
+      "Nose Grab": 250,
+      "Crossbone": 300,
+      "Tuck Knee": 300
+    },
+    "lateMultiplier": 1.5,
+    "wallplant": 300,
+    "somersault": 750,
+    "spinPoints": [
+      0,
+      150,
+      400,
+      750,
+      1200
+    ],
+    "spinSlackDegrees": 35,
+    "grind": {
+      "start": 100,
+      "perSecond": 104
+    },
+    "slide": {
+      "start": 150,
+      "perSecond": 125
+    },
+    "darkslide": {
+      "start": 300,
+      "perSecond": 187.5
+    },
+    "casper": {
+      "start": 150,
+      "perSecond": 125
+    },
+    "casperSpin": 100,
+    "manual": {
+      "start": 50,
+      "perSecond": 62.5
+    },
+    "ropeMultiplier": 1.5
+  },
+  "tests": {
+    "idealVerticalOnly": [
+      {
+        "state": "Riding",
+        "heldSeconds": 0,
+        "verticalSpeed": 5.876325382413741,
+        "idealRise": 0.8,
+        "idealFlightSeconds": 0.5445580004090207
+      },
+      {
+        "state": "Riding",
+        "heldSeconds": 0.25,
+        "verticalSpeed": 6.6402476821275265,
+        "idealRise": 1.0215199999999998,
+        "idealFlightSeconds": 0.6153505404621933
+      },
+      {
+        "state": "Riding",
+        "heldSeconds": 0.5,
+        "verticalSpeed": 7.404169981841314,
+        "idealRise": 1.27008,
+        "idealFlightSeconds": 0.686143080515366
+      },
+      {
+        "state": "Grinding",
+        "heldSeconds": 0.5,
+        "verticalSpeed": 7.933039266258551,
+        "idealRise": 1.4580000000000004,
+        "idealFlightSeconds": 0.735153300552178
+      }
+    ],
+    "flatSpeedFrom12AfterOneStep": {
+      "coast": 11.9916,
+      "brake": 11.7516,
+      "fullCrouchAfterDelay": 12.100247225806452
+    },
+    "flatFullCrouchFrom12After500Steps": 14.690012622613983,
+    "repeatedKickflips": [
+      200,
+      150,
+      100,
+      50,
+      50
+    ],
+    "firstGrindPlusTwoSecondsOfHold": 308
+  }
+}

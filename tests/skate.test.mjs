@@ -11,14 +11,14 @@ const flat = { height: () => 0, halfWidth: 30, halfLength: 45, rails: [], boosts
 test('boosted centre line launches, collects and lands', () => {
   const game = new Run()
   let speed = 0
-  for (let i = 0; i < 240; i++) {
+  for (let i = 0; i < 3 / step && game.rider.y < 3; i++) {
     game.tick(ride)
     speed = Math.max(speed, game.rider.speed)
   }
-  assert.equal(speed, 16)
+  assert.equal(speed, 20)
   assert.equal(game.rider.move, '360 flip')
   assert.ok(game.rider.y > 3)
-  for (let i = 0; i < 90; i++) game.tick(ride)
+  for (let i = 0; i < 2 / step && game.rider.air; i++) game.tick(ride)
   assert.equal(game.rider.y, 0)
   assert.equal(game.collected.size, 3)
   assert.match(game.last, /360 flip/)
@@ -36,6 +36,8 @@ test('trajectory assists a near miss and allows a jump out of a slide', () => {
   const rail = { x: 1, y: 0.8, start: -19, end: -3 }
   const track = { ...flat, rails: [rail] }
   const r = new Rider(track, 0, 0)
+  // The 0.8 m rail starts beyond the apex of a tap. Charge before approaching.
+  for (let i = 0; i < 0.5 / step; i++) r.tick(track, { ...idle, crouch: true }, () => {})
   r.speed = 10
   const moves = []
   for (let i = 0; i < 120; i++)
@@ -87,7 +89,7 @@ test('turns and rebounds stay inside the playable surface', () => {
 test('straight approach pops onto the rail, slides and dismounts', () => {
   const r = new Rider(pier, -9, 10)
   const moves = []
-  for (let i = 0; i < 300; i++) r.tick(pier, ride, (name) => moves.push(name))
+  for (let i = 0; i < 5 / step && r.z >= -5; i++) r.tick(pier, ride, (name) => moves.push(name))
   assert.ok(moves.includes('Boardslide'))
   assert.equal(r.rail, null)
   assert.ok(r.z < -5)

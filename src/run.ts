@@ -26,7 +26,7 @@ export class Run {
   }
   tick(input: Controls) {
     if (this.finished) return
-    if (input.push > 0 || input.jump) this.started = true
+    if (input.push > 0 || input.jump || input.crouch) this.started = true
     if (this.timed && this.started && (this.remaining -= step) <= 1e-8) {
       this.finished = true
       this.remaining = 0

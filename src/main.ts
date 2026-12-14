@@ -1,6 +1,7 @@
 import { World, createSystem, SessionMode } from '@iwsdk/core'
 import * as T from 'three'
 import { step } from './skate.ts'
+import { speedLimit } from './motion.ts'
 import { pier, tokens } from './course.ts'
 import { Run } from './run.ts'
 import { skater } from './avatar.ts'
@@ -13,6 +14,7 @@ let run = new Run(),
   audio: AudioContext | undefined,
   muted = false
 let queued = false,
+  pushTap = false,
   vrPressed = false,
   elapsed = 0,
   best = 0
@@ -41,8 +43,10 @@ function note(hz: number) {
 }
 run.sound = note
 function release() {
+  run.rider.cancelJump()
+  vrPressed = false
   keys.clear()
-  queued = false
+  queued = pushTap = false
   document.querySelectorAll('.pressed').forEach((b) => b.classList.remove('pressed'))
 }
 function restart(timed: boolean) {
@@ -86,23 +90,29 @@ function press(code: string) {
   if (code === 'Escape') pause()
   else if (code === 'KeyR') restart(run.timed)
   else {
-    if (code === 'Space') queued = true
+    // A quick tap can start and finish between two display frames.
+    if (code === 'KeyW' || code === 'ArrowUp') pushTap = true
     keys.add(code)
   }
+}
+function lift(code: string) {
+  if (keys.delete(code) && code === 'Space' && !menu.open) queued = true
 }
 window.addEventListener('keydown', (e) => {
   if (menu.open) return
   if (e.code === 'Space' || e.code === 'Escape' || e.code.startsWith('Arrow')) e.preventDefault()
   if (!e.repeat) press(e.code)
 })
-window.addEventListener('keyup', (e) => keys.delete(e.code))
+window.addEventListener('keyup', (e) => lift(e.code))
 for (const b of document.querySelectorAll<HTMLButtonElement>('[data-key]')) {
   b.onpointerdown = (e) => {
     b.setPointerCapture(e.pointerId)
     b.classList.add('pressed')
     press(b.dataset.key!)
   }
+  b.onpointerup = () => lift(b.dataset.key!)
   b.onlostpointercapture = () => {
+    if (b.dataset.key === 'Space' && keys.has('Space')) run.rider.cancelJump()
     keys.delete(b.dataset.key!)
     b.classList.remove('pressed')
   }
@@ -115,7 +125,7 @@ let inVR = false
 function controls(session?: XRSession, headYaw = 0) {
   const held = (a: string, b: string) => Number(keys.has(a) || keys.has(b))
   let turn = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft')
-  let push = held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown')
+  let push = (pushTap ? 1 : held('KeyW', 'ArrowUp')) - held('KeyS', 'ArrowDown')
   let trigger = false
   if (session)
     for (const source of session.inputSources) {
@@ -132,22 +142,25 @@ function controls(session?: XRSession, headYaw = 0) {
       }
       if (pad.buttons[0]?.pressed) trigger = true
     }
-  if (trigger && !vrPressed) queued = true
+  if (session && !trigger && vrPressed) queued = true
   vrPressed = trigger
-  return { turn, push, jump: queued }
+  return { turn, push, jump: queued, crouch: keys.has('Space') || trigger }
 }
 function readout() {
   const r = run.rider
   el('speed').firstElementChild!.textContent = String(Math.round(r.speed * 3.6)).padStart(2, '0')
-  el('bar').style.setProperty('--v', r.speed * 6.25 + '%')
+  el('bar').style.setProperty('--v', Math.min(100, (r.speed / speedLimit) * 100) + '%')
   el('time').hidden = !run.timed
   el('time').textContent = Math.ceil(run.remaining) + 's'
   el('score').textContent = run.score.toLocaleString()
   el('count').textContent = String(run.collected.size)
   el('count').nextElementSibling!.textContent = '/ ' + tokens.length
   const msg = r.move ?? (r.rail ? 'Boardslide' : run.flash > 0 ? run.last : r.boost ? 'Boost!' : '')
-  el('feedback').hidden = !msg
-  el('feedback').textContent = msg + (run.combo > 1 ? '  ×' + run.combo : '')
+  const charging = r.charge > 0 && !r.air
+  el('feedback').hidden = !charging && !msg
+  el('feedback').textContent = charging
+    ? 'Pop ' + Math.round(r.charge * 100) + '%'
+    : msg + (run.combo > 1 ? '  ×' + run.combo : '')
 }
 async function start() {
   const world = await World.create(el('world'), {
@@ -197,7 +210,7 @@ async function start() {
         const input = controls(world.session, Math.atan2(facing.x, -facing.z))
         while (elapsed >= step) {
           run.tick(input)
-          queued = input.jump = false
+          pushTap = queued = input.jump = false
           elapsed -= step
         }
         if (run.finished) {
@@ -227,6 +240,7 @@ async function start() {
         r.move ?? '',
         !!r.rail,
         r.air ? 0 : pitch,
+        r.crouch,
       )
       shadow.position.set(r.x, ground + 0.025, r.z)
       shadow.scale.set(0.39, 0.8, 1)
