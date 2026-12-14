@@ -1,3 +1,4 @@
+import { bridge, bridgeGeometry, bridgeZ } from './bridge.ts'
 import * as T from 'three'
 import { box, ball, pole, shape, batch } from './art.ts'
 import { pier, tokens, banks } from './course.ts'
@@ -114,6 +115,35 @@ function skyline() {
 }
 function details() {
   const g = new T.Group()
+  // White chevrons mark both entrances. Project the paint onto the deck
+  // so it follows the ramp exactly without joining the collision mesh.
+  for (const direction of [-1, 1]) {
+    for (const distance of [7, 8.15, 9.3]) {
+      const x = distance * direction
+      for (const side of [-1, 1]) {
+        const points = [
+          [0, 0],
+          [0.5, side * 0.92],
+          [0.75, side * 0.92],
+          [0.25, 0],
+        ]
+        const vertices = points.flatMap(([offset, width]) => {
+          const u = x + direction * offset
+          return [u, bridge.floor(u, bridgeZ, 5)! + 0.014, bridgeZ + width]
+        })
+        const paint = new T.BufferGeometry()
+        paint.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
+        paint.setIndex(direction * side > 0 ? [0, 1, 2, 0, 2, 3] : [2, 1, 0, 3, 2, 0])
+        paint.computeVertexNormals()
+        shape(g, paint, cream, 0, 0, 0)
+      }
+    }
+    for (let i = -3; i <= 3; i++) {
+      box(g, cream, i * 1.5, 4.26, bridgeZ + direction * 1.28, 0.72, 0.012, 0.09)
+      box(g, gold, direction * 4.45, 0.01, bridgeZ + i * 0.8, 0.19, 0.018, 0.47).rotation.y =
+        0.48 * direction
+    }
+  }
   for (const r of pier.rails) {
     for (const z of [r.start + 0.2, (r.start + r.end) / 2, r.end - 0.2]) {
       pole(g, navy, [r.x, 0, z], [r.x, r.y, z], 0.065)
@@ -213,7 +243,12 @@ export function buildPark(scene: T.Scene) {
   light.shadow.mapSize.set(2048, 2048)
   light.shadow.normalBias = 0.025
   light.shadow.bias = -0.00025
-  scene.add(light, skyline(), terrain(), details())
+  const crossing = new T.Mesh(
+    bridgeGeometry,
+    new T.MeshStandardMaterial({ vertexColors: true, flatShading: true }),
+  )
+  crossing.castShadow = crossing.receiveShadow = true
+  scene.add(light, skyline(), terrain(), details(), crossing)
   const model = chip()
   model.traverse((part) => (part.castShadow = false))
   const chips = tokens.map(() => model.clone())

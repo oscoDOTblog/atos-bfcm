@@ -1,6 +1,8 @@
+import { bridge, bridgeZ } from './bridge.ts'
 import { clamp, type Course } from './skate.ts'
 
-export const spawn = { x: 0, z: 24 }
+export const spawn = { x: 0, z: 24, yaw: 0 }
+export const bridgeSpawn = { x: -17, z: bridgeZ, yaw: Math.PI / 2 }
 export const banks = [
   // x, z, half width, half length, rise
   [0, 7, 4, 5, 2.35],
@@ -28,6 +30,7 @@ export const tokens = [
   [-18, 25],
 ]
 export const pier: Course = {
+  surfaces: bridge,
   halfWidth: 26,
   halfLength: 34,
   rails: [

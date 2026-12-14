@@ -1,8 +1,17 @@
 import { pier, spawn, tokens } from './course.ts'
+import { floorAt } from './terrain.ts'
 import { Rider, step, type Controls } from './skate.ts'
 
 export class Run {
-  rider = new Rider(pier, spawn.x, spawn.z)
+  rider: Rider
+  readonly start: typeof spawn
+
+  constructor(start = spawn) {
+    this.start = start
+    this.rider = new Rider(pier, start.x, start.z)
+    this.rider.yaw = start.yaw
+  }
+
   collected = new Set<number>()
   score = 0
   combo = 0
@@ -41,7 +50,9 @@ export class Run {
       if (
         !this.collected.has(i) &&
         Math.hypot(x - r.x, z - r.z) < 1.35 &&
-        Math.abs(r.y - pier.height(x, z)) < 4.5
+        Math.abs(r.y - pier.height(x, z)) < 4.5 &&
+        // A chip in the underpass belongs to the lower route.
+        floorAt(pier, x, z, r.y) <= pier.height(x, z) + 0.15
       ) {
         this.collected.add(i)
         this.award('Sun chip', 100)

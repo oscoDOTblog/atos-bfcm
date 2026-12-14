@@ -2,7 +2,9 @@ import { World, createSystem, SessionMode } from '@iwsdk/core'
 import * as T from 'three'
 import { step } from './skate.ts'
 import { speedLimit } from './motion.ts'
-import { pier, tokens } from './course.ts'
+import { bridgeSpawn, pier, spawn, tokens } from './course.ts'
+import { bridge } from './bridge.ts'
+import { contact } from './terrain.ts'
 import { Run } from './run.ts'
 import { skater } from './avatar.ts'
 import { buildPark } from './park.ts'
@@ -49,9 +51,9 @@ function release() {
   queued = pushTap = false
   document.querySelectorAll('.pressed').forEach((b) => b.classList.remove('pressed'))
 }
-function restart(timed: boolean) {
+function restart(timed: boolean, start = spawn) {
   release()
-  run = new Run()
+  run = new Run(start)
   run.timed = timed
   run.sound = note
   elapsed = 0
@@ -78,6 +80,7 @@ el('pause').onclick = pause
 el('resume').onclick = () => menu.close()
 el('trial').onclick = () => restart(true)
 el('free').onclick = () => restart(false)
+el('bridge').onclick = () => restart(false, bridgeSpawn)
 el('sound').onclick = () => {
   muted = !muted
   el('sound').classList.toggle('off', muted)
@@ -88,7 +91,7 @@ function press(code: string) {
   if (menu.open) return
   unlock()
   if (code === 'Escape') pause()
-  else if (code === 'KeyR') restart(run.timed)
+  else if (code === 'KeyR') restart(run.timed, run.start)
   else {
     // A quick tap can start and finish between two display frames.
     if (code === 'KeyW' || code === 'ArrowUp') pushTap = true
@@ -224,12 +227,7 @@ async function start() {
       const r = run.rider
       const dx = Math.sin(r.yaw),
         dz = -Math.cos(r.yaw)
-      const ground = pier.height(r.x, r.z)
-      const pitch = Math.atan(
-        (pier.height(r.x + dx * 0.3, r.z + dz * 0.3) -
-          pier.height(r.x - dx * 0.3, r.z - dz * 0.3)) /
-          0.6,
-      )
+      const ground = contact(pier, r.x, r.y, r.z, r.yaw)
       avatar.pose(
         r.x,
         r.y,
@@ -239,12 +237,14 @@ async function start() {
         r.air / (r.duration || 1),
         r.move ?? '',
         !!r.rail,
-        r.air ? 0 : pitch,
-        r.crouch,
+        r.pitch,
+        Math.max(r.crouch, r.compression),
+        r.roll,
       )
-      shadow.position.set(r.x, ground + 0.025, r.z)
+      shadow.position.set(r.x, ground.y + 0.025, r.z)
       shadow.scale.set(0.39, 0.8, 1)
-      shadow.rotation.set(-Math.PI / 2 + pitch, -r.yaw, 0, 'YXZ')
+      shadow.rotation.set(ground.pitch, -r.yaw, ground.roll, 'YXZ')
+      shadow.rotateX(-Math.PI / 2)
       avatar.root.visible = shadow.visible = !inVR
       if (inVR) {
         player.position.set(r.x, r.y, r.z)
@@ -267,7 +267,14 @@ async function start() {
           const height = pier.height(r.x + (x - r.x) * f, r.z + (z - r.z) * f)
           clearance = Math.max(clearance, r.y + 1 + (height + 0.45 - r.y - 1) / f)
         }
-        camera.position.set(x, Math.max(high + 2.35, pier.height(x, z) + 1.05, clearance), z)
+        // Shorten the chase arm when a deck or support separates it from the rider.
+        const y = Math.max(high + 2.35, pier.height(x, z) + 1.05, clearance)
+        const arm = bridge.cameraFraction(r.x, r.y + 1, r.z, x - r.x, y - r.y - 1, z - r.z)
+        camera.position.set(
+          r.x + (x - r.x) * arm,
+          r.y + 1 + (y - r.y - 1) * arm,
+          r.z + (z - r.z) * arm,
+        )
         camera.lookAt(r.x + dx * 3, high + 1.05, r.z + dz * 3)
         if (time - lastHud > 0.05) {
           readout()
