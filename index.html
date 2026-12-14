@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#20233e" />
+    <title>Tideline • Sunset Pier</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="world"></div>
+    <div id="hud">
+      <header>
+        <div class="brand">
+          <svg viewBox="0 0 56 40" aria-hidden="true">
+            <path fill="#ff5b30" d="M0 35 23 3h31L43 14H27l-4 5h16L28 30H14l-4 5z" />
+            <path fill="#ffd33c" d="M30 36 53 14 42 36z" /></svg
+          >TIDELINE
+        </div>
+        <div class="location">SUNSET PIER <span> / </span> <b id="mode">FREE SKATE</b></div>
+      </header>
+      <div class="stats">
+        <div id="time" hidden></div>
+        <div class="chips">
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="10.8" fill="none" stroke="currentColor" stroke-width="2" />
+            <path
+              fill="currentColor"
+              d="m12 4 2.3 5 5.7.7-4.2 4 .9 5.5-4.7-2.6-4.7 2.6.9-5.5-4.2-4L9.7 9z"
+            /></svg
+          ><span id="count">0</span><small>/ 15</small>
+        </div>
+        <div class="score"><small>SCORE</small><strong id="score">0</strong></div>
+      </div>
+      <div id="feedback" hidden></div>
+      <div id="speed">
+        <strong>00</strong> KM/H
+        <div id="bar"></div>
+      </div>
+      <div id="hints">
+        <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Ride <kbd>Space</kbd> Jump
+        <kbd>R</kbd> Reset
+      </div>
+      <div id="actions">
+        <button id="sound" aria-label="Toggle sound" title="Toggle sound">
+          <svg viewBox="0 0 24 24">
+            <path d="M4 9h4l5-5v16l-5-5H4zM16 8q4 4 0 8m3-11q7 7 0 14" />
+          </svg>
+        </button>
+        <button id="pause" aria-label="Pause and modes" title="Pause and modes (Esc)">
+          <svg viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14M16 5v14" /></svg>
+        </button>
+      </div>
+      <div id="touch">
+        <button data-key="KeyA" aria-label="Left">◀</button
+        ><button data-key="KeyD" aria-label="Right">▶</button><i></i
+        ><button data-key="KeyS">Brake</button><button data-key="KeyW">Ride</button
+        ><button data-key="Space">Jump</button>
+      </div>
+    </div>
+    <div id="loading">Opening Sunset Pier…</div>
+    <dialog id="menu">
+      <small>TIDELINE &nbsp; / &nbsp; SUNSET PIER</small>
+      <h1 id="title">Paused</h1>
+      <p id="result"></p>
+      <button id="resume">Resume</button>
+      <button id="trial">90s score attack</button>
+      <button id="free">New free skate</button>
+      <button id="vr" hidden>Enter VR · Experimental</button>
+      <p>
+        Ride the arrows to boost. Jump toward a rail to slide. Chain tricks and sun chips within 2.6
+        seconds for up to 8× points.
+      </p>
+      <small id="network"></small>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
