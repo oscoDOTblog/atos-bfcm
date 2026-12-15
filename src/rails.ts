@@ -97,10 +97,11 @@ export function entryAhead(track: Course, x: number, y: number, z: number, yaw: 
       const s = sign > 0 ? segments[0] : segments.at(-1)!
       const p = sign > 0 ? s.a : s.b
       return (
-        sign * (dx * s.ux + dz * s.uz) > 0.94 &&
-        Math.abs(p.y - y) < 0.85 &&
+        sign * (dx * s.ux + dz * s.uz) > Math.cos((35 * Math.PI) / 180) &&
+        p.y - y > 0.2 &&
+        p.y - y < 0.85 &&
         Math.abs(project(s, x, z) - (sign > 0 ? 0 : s.span)) < 0.28 &&
-        Math.abs((x - p.x) * s.uz - (z - p.z) * s.ux) < 0.45
+        Math.abs((x - p.x) * s.uz - (z - p.z) * s.ux) <= 1
       )
     })
   })
@@ -111,14 +112,15 @@ export type Approach = {
   sign: number
   distance: number
   time: number
+  vy: number
   vx: number
   vz: number
 }
 
 // Require usable runout across joins, including on the far side of a curve.
-function clearRunout(track: Course, rail: Rail, distance: number, sign: number) {
+function clearRunout(track: Course, rail: Rail, distance: number, sign: number, length = 1.5) {
   let from = atDistance(rail, distance, sign)
-  let left = 1.5
+  let left = length
   while (left > 1e-8) {
     const delta = Math.min(left, 0.25, from.remaining)
     if (delta < 1e-10) return false
@@ -146,9 +148,13 @@ export function planRail(
   ignored: Rail | null,
   earliest: number,
   target?: Rail,
+  lift = false,
+  spin = 0,
+  spinRate = 0,
 ) {
   const { x, y, z } = origin
   const speed = Math.hypot(vx, vz)
+  if (speed < 1) return
   let best: Approach | undefined
   let cost = Infinity
   for (const rail of track.rails) {
@@ -156,13 +162,23 @@ export function planRail(
     const path = pathOf(rail)
     for (const s of path.segments) {
       const along = vx * s.ux + vz * s.uz
-      if (Math.abs(along) <= 3 || Math.abs(along) < speed * 0.8) continue
+      if (Math.abs(along) < 0.01) continue
       const initial = project(s, x, z)
-      const relative = vy - s.grade * along
-      const disc = relative ** 2 + 2 * gravity * (y - s.a.y - s.grade * initial)
+      // Solve the minimum takeoff speed for 30 cm of clearance in
+      // the moving frame of the incline. Never add lift during flight.
+      const rise = s.grade * along
+      const height = s.a.y + s.grade * initial - y
+      const apex = Math.max(0, vy - rise) ** 2 / (2 * gravity) - height
+      let launch = vy
+      if (lift && vy > 0 && apex < 0.3 && height > 0 && !('coping' in rail && rail.coping)) {
+        if (0.1 - apex > 0.6 + (Math.max(0, rise) * vy) / gravity) continue
+        launch = Math.max(vy, rise + Math.sqrt(2 * gravity * (height + 0.3)))
+      }
+      const relative = launch - rise
+      const disc = relative ** 2 - 2 * gravity * height
       if (disc < -1e-9) continue
       const time = (relative + Math.sqrt(Math.max(0, disc))) / gravity
-      if (time <= 0 || time < earliest || time > 3) continue
+      if (time <= 0 || time < earliest || time > 2.5) continue
       const u = initial + time * along
       if (u < 0 || u > s.span) continue
       const sign = Math.sign(along)
@@ -170,17 +186,157 @@ export function planRail(
       if ((sign > 0 ? path.length - distance : distance) < 1.5) continue
       const p = sample(s, u)
       const miss = (p.x - x - vx * time) * s.uz - (p.z - z - vz * time) * s.ux
-      const change = miss / time
-      const rank = Math.abs(change) + time
-      if (Math.abs(miss) > 1 || Math.abs(change) > 5 || rank >= cost) continue
+      const change = Math.abs(miss) <= 0.005 ? 0 : miss / time
+      // At the late recheck, project the spinning deck to the contact time.
+      const rotation = spin + spinRate * time
+      const across =
+        ((vx * s.uz - vz * s.ux) * Math.cos(rotation) - along * Math.sin(rotation)) / speed
+      const correction = Math.hypot(change, Math.max(0, launch - vy - Math.max(0, rise)))
+      const gap = boardMiss(miss, across)
+      const rank = gap + Math.abs(miss) * 0.01 + time * 0.001
+      if (gap > 1 || correction > 5 || rank >= cost) continue
       const ax = vx + change * s.uz,
         az = vz - change * s.ux
-      if (p.y <= floorAt(track, p.x, p.z, p.y + 0.15) || predict(track, x, y, z, ax, vy, az, time))
+      if (
+        p.y <= floorAt(track, p.x, p.z, p.y + 0.15) ||
+        predict(track, x, y, z, ax, launch, az, time)
+      )
         continue
       if (!clearRunout(track, rail, distance, sign)) continue
-      best = { rail, sign, distance, time, vx: ax, vz: az }
+      best = { rail, sign, distance, time, vx: ax, vz: az, vy: launch }
       cost = rank
     }
   }
   return best
+}
+
+// Closest distance from a 0.8 m deck to the line, projected across it.
+// A sideways board can make contact with a tip before its center arrives.
+export function boardMiss(offset: number, across: number) {
+  return Math.max(0, Math.abs(offset) - 0.4 * Math.abs(across))
+}
+
+export type CatchKind = 'air' | 'touchdown' | 'grace' | 'roll' | 'coping'
+export type RailContact = { rail: Rail; distance: number; sign: number; kind: CatchKind }
+type Probe = Point & { speed: number; yaw: number; vy: number }
+
+// A prediction can help the rider get there. This query independently
+// verifies actual contact, even when there was no viable plan at takeoff.
+export function findContact(
+  track: Course,
+  r: Probe,
+  kind: CatchKind,
+  ignored: Rail | null,
+  boardYaw = r.yaw,
+  only?: Rail,
+) {
+  const riding = kind === 'roll' || kind === 'coping'
+  if (r.speed < (riding ? 4.5 : 1)) return
+  let best: RailContact | undefined
+  let nearest = Infinity
+  const dx = Math.sin(r.yaw),
+    dz = -Math.cos(r.yaw)
+  const noseX = Math.sin(boardYaw),
+    noseZ = -Math.cos(boardYaw)
+  for (const rail of track.rails) {
+    if (rail === ignored || (only && rail !== only)) continue
+    const coping = 'coping' in rail && rail.coping
+    if (riding && (kind === 'coping') !== !!coping) continue
+    const path = pathOf(rail)
+    for (const s of path.segments) {
+      const offset = (r.x - s.a.x) * s.uz - (r.z - s.a.z) * s.ux
+      if (Math.abs(offset) > 0.75) continue
+      const along = project(s, r.x, r.z)
+      const u = clamp(along, 0, s.span)
+      const overhang = Math.abs(u - along)
+      if (overhang > 0.35) continue
+      const side = Math.hypot(offset, overhang)
+      const vertical = r.y - (s.a.y + u * s.grade)
+      const tangent = dx * s.ux + dz * s.uz
+      const sign = tangent < 0 ? -1 : 1
+      const distance = s.start + (u / s.span) * s.length
+      const rank = Math.hypot(side, vertical)
+      if (rank >= nearest) continue
+      if (riding) {
+        if (Math.abs(tangent) < Math.cos((35 * Math.PI) / 180)) continue
+        if (coping) {
+          if (rank > 0.3 || Math.abs(tangent) * r.speed < 4.5 || Math.abs(s.grade) > 0.5774)
+            continue
+        } else if (
+          side > 0.2 ||
+          Math.abs(vertical) > 0.1 ||
+          (sign > 0 ? distance : path.length - distance) < 0.3 ||
+          s.grade * sign < -0.7
+        )
+          continue
+      } else if (kind === 'grace') {
+        if (side > 0.3 || vertical < -0.25 || vertical > 0.2) continue
+      } else {
+        if (
+          r.vy - tangent * r.speed * s.grade > 0.3 ||
+          vertical < -0.25 ||
+          vertical > (kind === 'air' ? 0.1 : 0.4)
+        )
+          continue
+        if (coping && side > 0.2) continue
+        if (boardMiss(offset, noseX * s.uz - noseZ * s.ux) > 0.35) continue
+      }
+      const p = sample(s, u)
+      if (
+        kind === 'grace' &&
+        [-1, 1].some(
+          (d) => floorAt(track, p.x + s.uz * d * 0.4, p.z - s.ux * d * 0.4, p.y + 0.5) > p.y - 0.15,
+        )
+      )
+        continue
+      if (
+        !visibleContact(track, r, p) ||
+        !clearRunout(track, rail, distance, sign, riding ? 1 : 1.5)
+      )
+        continue
+      best = { rail, distance, sign, kind }
+      nearest = rank
+    }
+  }
+  return best
+}
+
+export function visibleContact(track: Course, from: Point, to: Point) {
+  const dx = to.x - from.x,
+    dy = to.y - from.y,
+    dz = to.z - from.z
+  if (track.surfaces?.sweep(from.x, from.y, from.z, dx, dy, dz)) return false
+  // A short sideways snap still must not cross a bank or enter a floor.
+  const slices = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.08))
+  for (let i = 1; i <= slices; i++) {
+    const t = i / slices,
+      y = from.y + dy * t
+    if (floorAt(track, from.x + dx * t, from.z + dz * t, y + 0.15) >= y) return false
+  }
+  return true
+}
+
+export const railGravity = 9.81
+export type Hop = { rail: Rail; speed: number; height: number; charge: number }
+
+export function entrySpeed(
+  r: Probe,
+  pose: { yaw: number; pitch: number; y: number },
+  riseSpeed: number,
+  hop?: Hop,
+) {
+  const horizontal = Math.cos(pose.pitch)
+  const along = r.speed * Math.cos(r.yaw - pose.yaw) * horizontal + r.vy * Math.sin(pose.pitch)
+  const projected = Math.abs(along)
+  const base = (projected + Math.max(projected, r.speed)) / 2
+  // Only credit a net drop. A level ollie cannot create free fall energy.
+  const drop =
+    (Math.max(0, Math.min(0, r.vy) ** 2 - riseSpeed ** 2) * horizontal ** 2 * railGravity) / gravity
+  let speed = Math.sqrt(base ** 2 + drop)
+  if (hop) {
+    if (pose.y > hop.height + 0.01) speed = Math.max(speed, hop.speed)
+    if (speed < 12)
+      speed = Math.min(12, Math.sqrt(speed ** 2 + 2 * railGravity * 0.35 * (1 + hop.charge)))
+  }
+  return speed
 }

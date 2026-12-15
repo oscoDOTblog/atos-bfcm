@@ -40,7 +40,7 @@ export class PushCycle {
   private gain = 0
   private target = 0
 
-  advance(speed: number, input: number, dt: number, blocked: boolean) {
+  advance(speed: number, input: number, dt: number, blocked: boolean, ceiling = 15) {
     const pressed = input > 0
     if (pressed && !this.down) this.queued = clamp(input)
     this.down = pressed
@@ -52,14 +52,56 @@ export class PushCycle {
     const repeat = 0.6 + 3.4 * smooth((speed - 8.4) / 3.6)
     if ((this.queued && this.age >= duration) || (pressed && this.age >= repeat)) {
       const strength = this.queued || clamp(input)
-      this.target = (this.queued ? 15 : 12) * strength
+      this.target = Math.min(ceiling, (this.queued ? 15 : 12) * strength)
       this.gain = (speed < 0.5 ? 2.3 : 3.3) * (this.queued ? 1.3 : 1) * strength + 0.42 * duration
       this.age = speed < 0.5 ? contact : 0
       this.queued = 0
     }
     const before = this.age
     this.age += dt
-    if (before >= duration || speed >= this.target) return speed
-    return Math.min(this.target, speed + this.gain * (progress(this.age) - progress(before)))
+    if (before >= duration || speed >= Math.min(this.target, ceiling)) return speed
+    return Math.min(
+      ceiling,
+      this.target,
+      speed + this.gain * (progress(this.age) - progress(before)),
+    )
+  }
+}
+
+// Second press is held for balance. A rapid triple press must not
+// accidentally start another manual. Times are monotonic seconds.
+export class BalanceTap {
+  private last = -Infinity
+  private previous = -Infinity
+  held = false
+  press(time: number) {
+    this.held = time - this.last <= 0.175 && this.last - this.previous > 0.4
+    this.previous = this.last
+    this.last = time
+  }
+  reset() {
+    this.last = this.previous = -Infinity
+    this.held = false
+  }
+}
+
+// Touch Ride sets a pace. Releasing Brake remembers a slower pace or
+// leaves the rider stopped until the next Ride press.
+export class Cruise {
+  target = 0
+  private braking = false
+  private rolling = false
+
+  update(speed: number, input: number, riding: boolean) {
+    if (input > 0) this.target = 12
+    if (!this.target) return input
+    this.rolling ||= speed >= 1.5
+    if (input < 0) this.braking = true
+    else if (this.braking) {
+      this.braking = false
+      this.target = input > 0 ? 12 : speed >= 1.5 ? Math.min(12, speed) : 0
+    } else if (riding && this.rolling && speed < 1.5 && !input) this.target = 0
+    if (!this.target) this.rolling = false
+    return riding && input === 0 && speed < this.target - 0.5 ? 1 : input
   }
 }

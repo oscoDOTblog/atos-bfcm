@@ -3,25 +3,9 @@ import { skater } from './avatar.ts'
 import type { TrickPose } from './tricks.ts'
 import type { Rider } from './skate.ts'
 
+import moves from './peer-moves.json' with { type: 'json' }
+
 declare const __SHARED__: boolean
-const moves = [
-  '',
-  'Kickflip',
-  'Pop shove-it',
-  '360 flip',
-  'Backside 360',
-  'Boardslide',
-  'Hardflip',
-  '360 Flip',
-  'Ollie',
-  'Indy',
-  'Method',
-  'Nose Grab',
-  'Spin',
-  'Manual',
-  '50-50',
-  'Darkslide',
-]
 export function connect(scene: T.Scene) {
   if (!__SHARED__) return () => 'SOLO'
   const socket = new WebSocket('/pier')
@@ -83,7 +67,9 @@ export function connect(scene: T.Scene) {
         lean,
         phase,
         moves[move],
-        ['Boardslide', '50-50', 'Darkslide'].includes(moves[move]),
+        ['Boardslide', '50-50', 'Darkslide', '5-0', 'Nosegrind', 'Noseslide', 'Tailslide'].includes(
+          moves[move],
+        ),
         0,
         0,
         0,

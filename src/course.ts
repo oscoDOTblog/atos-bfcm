@@ -4,6 +4,7 @@ import { clamp, type Course } from './skate.ts'
 export const spawn = { x: 0, z: 24, yaw: 0 }
 export const bridgeSpawn = { x: -17, z: bridgeZ, yaw: Math.PI / 2 }
 export const lineSpawn = { x: 17, z: 22, yaw: Math.PI }
+export const rollSpawn = { x: -19, z: 24, yaw: Math.PI }
 export const wallSpawn = { x: 5.5, z: -5, yaw: 0 }
 export const spine = { z: 42, radius: 6 }
 export const copingSpawn = { x: -12.8, z: 42.7, yaw: 0.4 }
@@ -80,6 +81,17 @@ export const pier: Course = {
     },
     coping(-1),
     coping(1),
+    // Flush entry and exit, raised center. Both directions are rideable.
+    {
+      points: [
+        { x: -19, y: 0.09, z: 31 },
+        { x: -19, y: 0.09, z: 33 },
+        { x: -19, y: 0.76, z: 36 },
+        { x: -19, y: 0.76, z: 44 },
+        { x: -19, y: 0.09, z: 47 },
+        { x: -19, y: 0.09, z: 49 },
+      ],
+    },
   ],
   boosts: [
     { x: 0, z: 13 },

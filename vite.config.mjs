@@ -1,3 +1,4 @@
+import moves from './src/peer-moves.json' with { type: 'json' }
 import { WebSocketServer } from 'ws'
 import { randomUUID } from 'node:crypto'
 
@@ -40,7 +41,7 @@ function attach({ httpServer }) {
           pose.every((n) => Number.isFinite(n) && Math.abs(n) < 1e6) &&
           Number.isInteger(pose[6]) &&
           pose[6] >= 0 &&
-          pose[6] <= 15 &&
+          pose[6] < moves.length &&
           Math.abs(pose[0]) <= 26 &&
           pose[1] >= 0 &&
           pose[1] <= 14 &&

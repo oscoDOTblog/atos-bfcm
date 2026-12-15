@@ -212,3 +212,25 @@ test('classic timed runs ignore trick buttons, keeping arcade points and clock s
   assert.equal(extra.remaining, normal.remaining)
   close(extra.rider.z, normal.rider.z)
 })
+
+test('every flip and grab in the tuning table is selectable and pays its base points', () => {
+  for (const [action, table] of [
+    ['flip', tuning.scoring.flipPoints],
+    ['grab', tuning.scoring.grabPoints],
+  ]) {
+    const earned = {}
+    for (const manual of [false, true]) {
+      for (const push of action === 'grab' ? [0, -1] : [0]) {
+        for (const turn of [-1, 0, 1]) {
+          const run = coast()
+          const input = { ...idle, turn, manual, push, [action]: true }
+          run.tick({ ...input, jump: true })
+          advance(run, 15, { ...input, turn: 0 })
+          advance(run, 65)
+          earned[run.tricks.combo.last] = run.tricks.combo.pending
+        }
+      }
+    }
+    assert.deepEqual(earned, table)
+  }
+})

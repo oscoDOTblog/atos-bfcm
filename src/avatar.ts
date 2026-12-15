@@ -7,6 +7,19 @@ const ink = 0x18223f,
   white = 0xfff5df,
   skin = 0xb86443,
   yellow = 0xffc125
+// Hand, fore/aft reach and deck orientation at full extension.
+const grips: Record<string, [number, number, number, number]> = {
+  Indy: [1, 0, 0.48, 0.21],
+  Method: [0, 0, -0.8, 0.21],
+  'Nose Grab': [0, -0.46, 0.48, 0.55],
+  'Tail Grab': [1, 0.46, -0.28, -0.52],
+  Melon: [0, -0.1, -0.52, 0.24],
+  Mute: [0, -0.18, 0.56, 0.33],
+  Stalefish: [1, 0.19, -0.55, -0.15],
+  Judo: [0, -0.3, -0.8, 0.54],
+  Crossbone: [0, -0.1, 0.8, -0.38],
+  'Tuck Knee': [1, 0.06, 0.83, 0.39],
+}
 export function skater(jacket = 0xff4525) {
   const root = new T.Group(),
     spin = new T.Group(),
@@ -82,44 +95,59 @@ export function skater(jacket = 0xff4525) {
       crouch = 0,
       roll = 0,
       degrees = 0,
+      railBlend = 1,
     ) {
       root.position.set(x, y, z)
       root.rotation.set(pitch, -yaw, roll - lean * 0.18, 'YXZ')
       const t = clamp(phase)
-      const grab = ['Indy', 'Method', 'Nose Grab'].includes(trick) ? t : 0
-      const manual = trick === 'Manual'
+      const grip = grips[trick]
+      const grab = grip ? t : 0
+      const manual =
+        trick === 'Manual' || trick === 'Nose manual' || trick === 'Nosegrind' || trick === '5-0'
+      const tilt = trick.startsWith('Nose') ? -1 : 1
       const pop = grab ? 0 : Math.sin(t * Math.PI)
       const twist =
-        trick === 'Backside 360' ? t * Math.PI * 2 : slide && trick !== '50-50' ? Math.PI / 2 : 0
-      spin.rotation.y = twist + (degrees * Math.PI) / 180
+        trick === 'Backside 360'
+          ? t * Math.PI * 2
+          : slide && trick !== '50-50' && !manual
+            ? (railBlend * Math.PI) / 2
+            : 0
+      spin.rotation.y = twist - (degrees * Math.PI) / 180
       // Keep the rear wheels down while the rider shifts weight toward the tail.
-      spin.rotation.x = manual ? 0.26 : 0
+      spin.position.x =
+        trick === 'Noseslide' ? 0.32 * railBlend : trick === 'Tailslide' ? -0.32 * railBlend : 0
+      spin.rotation.x = manual ? tilt * 0.26 : 0
       spin.position.y = manual ? 0.095 : 0
       body.scale.y = 1 - 0.18 * crouch - 0.42 * grab
       body.position.y = pop * 0.32 + 0.19 * (1 - body.scale.y)
-      body.rotation.x = manual ? -0.08 : trick === 'Nose Grab' ? -0.3 * grab : 0
+      body.rotation.x = manual ? -tilt * 0.08 : trick === 'Nose Grab' ? -0.3 * grab : 0
       body.rotation.z = -lean * 0.13 - grab * 0.28
       arms[0].rotation.set(-0.85 * grab, 0, 0)
       arms[1].rotation.set(grab * 0.92, 0, -0.5 * grab)
       deck.rotation.set(
-        pop * 0.21 + (trick === 'Nose Grab' ? 0.55 : 0.25) * grab,
-        /shove|360 flip/i.test(trick) ? t * Math.PI * 2 : /hardflip/i.test(trick) ? t * Math.PI : 0,
+        pop * 0.21 + (grip?.[3] ?? 0) * grab + (trick.endsWith('Impossible') ? t * Math.PI * 2 : 0),
+        /shove|shuv|360 flip/i.test(trick)
+          ? t * Math.PI * 2
+          : /hardflip/i.test(trick)
+            ? t * Math.PI
+            : /varial/i.test(trick)
+              ? -t * Math.PI
+              : 0,
         trick === 'Darkslide'
-          ? Math.PI
+          ? railBlend * Math.PI
           : /flip/i.test(trick)
             ? t * Math.PI * 2
-            : (trick === 'Method' ? -0.8 : 0.48) * grab,
+            : (grip?.[2] ?? 0) * grab,
         'YXZ',
       )
       // Aim one bent arm at the moving deck, including during a spin.
       if (grab) {
-        const front = trick !== 'Indy',
-          index = front ? 0 : 1
+        const index = grip[0]
         const arm = arms[index]
         body.updateMatrix()
         deck.updateMatrix()
         inverse.copy(body.matrix).invert()
-        reach.set(trick === 'Method' ? -0.15 : 0.15, 0.04, trick === 'Nose Grab' ? -0.46 : 0)
+        reach.set(Math.sign(grip[2]) * 0.15, 0.04, grip[1])
         reach.applyMatrix4(deck.matrix).applyMatrix4(inverse).sub(arm.position)
         rotation.setFromUnitVectors(wrists[index], reach.normalize())
         arm.quaternion.slerp(rotation, grab)

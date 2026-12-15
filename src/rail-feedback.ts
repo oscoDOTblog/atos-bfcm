@@ -1,0 +1,92 @@
+import * as T from 'three'
+import type { Rider } from './skate.ts'
+import { atDistance, pathOf } from './rails.ts'
+
+// A single marker and a fixed pool of short streaks. No timers or per-hit
+// objects. The simulation clock freezes both effects while paused.
+export function railFeedback(scene: T.Scene) {
+  const marker = new T.Mesh(
+    new T.TorusGeometry(0.27, 0.035, 6, 24),
+    new T.MeshBasicMaterial({ color: 0x43fff2 }),
+  )
+  const positions = new T.BufferAttribute(new Float32Array(24 * 6), 3)
+  const sparks = new T.LineSegments(
+    new T.BufferGeometry().setAttribute('position', positions),
+    new T.LineBasicMaterial({ color: 0xffec8a }),
+  )
+  sparks.frustumCulled = false
+  scene.add(marker, sparks)
+  return (r: Rider) => {
+    const target = r.railTarget
+    marker.visible = !!target
+    if (target) {
+      const p = atDistance(target.rail, target.distance, target.sign)
+      marker.position.set(p.x, p.y, p.z)
+      marker.rotation.set(p.pitch, -p.yaw, 0, 'YXZ')
+      marker.scale.setScalar(0.7 + Math.min(0.65, target.time))
+    }
+    sparks.visible = !!r.rail && r.speed > 1
+    if (!sparks.visible || !r.rail) return
+    const path = pathOf(r.rail)
+    const sign = r.railDirection
+    for (let i = 0; i < 24; i++) {
+      const age = (r.railAge + (0.19 * i) / 24) % 0.19
+      const back = Math.min(age, r.railAge) * r.speed
+      const p = atDistance(
+        r.rail,
+        Math.max(0, Math.min(path.length, r.railDistance - sign * back)),
+        sign,
+      )
+      const side = (i % 2 ? 1 : -1) * (0.8 + (i % 5) * 0.4)
+      const rise = 1.3 + (i % 7) * 0.28
+      const length = i < 9 || r.railAge < 0.16 ? 0.02 : 0
+      for (let j = 0; j < 2; j++) {
+        const t = age + j * length
+        positions.setXYZ(
+          2 * i + j,
+          p.x + Math.cos(p.yaw) * side * t,
+          p.y + 0.1 + rise * t - 11 * t * t,
+          p.z + Math.sin(p.yaw) * side * t,
+        )
+      }
+    }
+    positions.needsUpdate = true
+  }
+}
+
+// Metallic attack plus filtered noise whose pitch follows riding speed.
+export function grindSound(ctx: AudioContext) {
+  const buffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)
+  const data = buffer.getChannelData(0)
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+  const filter = ctx.createBiquadFilter(),
+    volume = ctx.createGain()
+  filter.type = 'bandpass'
+  filter.Q.value = 3
+  volume.gain.value = 0
+  filter.connect(volume).connect(ctx.destination)
+  let source: AudioBufferSourceNode | undefined
+  return (speed: number) => {
+    const now = ctx.currentTime
+    if (speed <= 0) {
+      if (source) {
+        volume.gain.cancelScheduledValues(now)
+        volume.gain.setTargetAtTime(0, now, 0.009)
+        source.stop(now + 0.05)
+        source = undefined
+      }
+      return
+    }
+    if (!source) {
+      source = ctx.createBufferSource()
+      source.buffer = buffer
+      source.loop = true
+      source.connect(filter)
+      source.start()
+      volume.gain.cancelScheduledValues(now)
+      volume.gain.setValueAtTime(0.28, now)
+    }
+    filter.frequency.setTargetAtTime(700 + speed * 105, now, 0.04)
+    volume.gain.setTargetAtTime(Math.min(0.08, speed * 0.006), now, 0.03)
+  }
+}

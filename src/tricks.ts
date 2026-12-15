@@ -7,10 +7,34 @@ const holds = {
   Boardslide: [150, 125],
   Darkslide: [300, 187.5],
   Manual: [50, 62.5],
+  'Nose manual': [50, 62.5],
+  '5-0': [100, 104],
+  Nosegrind: [100, 104],
+  Noseslide: [150, 125],
+  Tailslide: [150, 125],
 } as const
 type Hold = keyof typeof holds
-const flips = { Kickflip: 200, Hardflip: 300, '360 Flip': 400 }
-const grabs = { Indy: 200, Method: 250, 'Nose Grab': 250 }
+type RailMove = Exclude<Hold, 'Manual' | 'Nose manual'>
+const flips = {
+  Kickflip: 200,
+  Hardflip: 300,
+  '360 Flip': 400,
+  '360 Shuv-it': 250,
+  'Varial Kickflip': 300,
+  Impossible: 350,
+}
+const grabs = {
+  Indy: 200,
+  Method: 250,
+  'Nose Grab': 250,
+  'Tail Grab': 200,
+  Judo: 300,
+  Mute: 200,
+  Stalefish: 300,
+  Melon: 250,
+  Crossbone: 300,
+  'Tuck Knee': 300,
+}
 type Flip = keyof typeof flips
 type Grab = keyof typeof grabs
 
@@ -69,6 +93,15 @@ export function spinPoints(degrees: number) {
   return { degrees: turns * 180, points: [0, 150, 400, 750, 1200][turns] ?? 400 * turns }
 }
 
+function selectGrab({ turn, push, manual }: Controls): Grab {
+  if (push < 0) {
+    if (manual) return 'Tuck Knee'
+    return turn < -0.4 ? 'Crossbone' : turn > 0.4 ? 'Judo' : 'Tail Grab'
+  }
+  if (manual) return turn < -0.4 ? 'Melon' : turn > 0.4 ? 'Stalefish' : 'Mute'
+  return turn < -0.4 ? 'Method' : turn > 0.4 ? 'Nose Grab' : 'Indy'
+}
+
 export type TrickPose = { name: string; phase: number; degrees: number }
 
 // One air sequence can include a flip, a grab and a spin. Only completed
@@ -82,7 +115,6 @@ class Flight {
   grip = 0
   grabbed = false
   degrees = 0
-  direction = 0
   age = 0
   popped = false
 
@@ -93,7 +125,17 @@ class Flight {
     if (r.wallTime || left === null) return
     const late = this.age >= 0.18
     if (input.flip && !this.flip && !this.grab && left >= (late ? 0.3 : 0.45)) {
-      this.flip = input.turn < -0.4 ? 'Hardflip' : input.turn > 0.4 ? '360 Flip' : 'Kickflip'
+      this.flip = input.manual
+        ? input.turn < -0.4
+          ? 'Varial Kickflip'
+          : input.turn > 0.4
+            ? 'Impossible'
+            : '360 Shuv-it'
+        : input.turn < -0.4
+          ? 'Hardflip'
+          : input.turn > 0.4
+            ? '360 Flip'
+            : 'Kickflip'
       this.late = late
       this.flipLength = Math.min(left, late ? 0.34 : 0.44)
     }
@@ -103,17 +145,14 @@ class Flight {
       this.flipLength = Math.min(this.flipLength, Math.max(0.29, this.flipTime + left))
       this.flipTime += step
     } else if (input.grab && !this.grabbed && (this.grab || left >= 0.12)) {
-      this.grab ??= input.turn < -0.4 ? 'Method' : input.turn > 0.4 ? 'Nose Grab' : 'Indy'
+      this.grab ??= selectGrab(input)
       this.grip += step
       this.grabbed = this.grip >= 0.12
     } else if (!input.grab && !this.grabbed) {
       this.grip = 0
       this.grab = undefined
     }
-    if (input.spin) {
-      this.direction ||= input.turn < 0 ? -1 : 1
-      this.degrees += this.direction * 420 * step
-    }
+    this.degrees = (r.boardSpin * 180) / Math.PI
   }
 
   pose(input: Controls): TrickPose {
@@ -149,7 +188,9 @@ export class TrickSession {
   pose: TrickPose = { name: '', phase: 0, degrees: 0 }
   private flight?: Flight
   private tilt = 0
-  private rail: Exclude<Hold, 'Manual'> | null = null
+  private rail: RailMove | null = null
+  private requested: RailMove | null = null
+  private nose = false
   private special = ''
 
   // Only use confirmed movement events. The classic automatic flip and
@@ -175,15 +216,27 @@ export class TrickSession {
     }
     this.special = ''
     const eligible = !r.air && !r.rail && r.speed > 1 && input.push >= 0 && !input.crouch
-    this.tilt = eligible && input.manual ? this.tilt + step : 0
+    if (this.nose !== !!input.noseManual) this.tilt = 0
+    this.nose = !!input.noseManual
+    this.tilt = eligible && (input.manual || this.nose) ? this.tilt + step : 0
+    const balance = this.nose ? 'Nose manual' : 'Manual'
     const manual = this.tilt + 1e-9 >= 0.2
+    // A short tap during final guidance can pick the stance. Never award
+    // a trick on prediction alone or carry a cancelled request onto the ground.
+    if (r.rail || (r.railTarget && r.railTarget.time <= 0.25)) {
+      if (input.flip) this.requested = 'Darkslide'
+      else if (input.grab) this.requested = 'Boardslide'
+      else if (this.nose) this.requested = 'Nosegrind'
+      else if (input.manual) this.requested = '5-0'
+    } else this.requested = null
     if (r.rail) {
-      this.rail ??= input.flip ? 'Darkslide' : input.grab ? 'Boardslide' : '50-50'
+      this.rail ??= this.requested ?? r.railStance
+      this.requested = null
       this.pose.name = this.rail
     } else this.rail = null
-    r.grinding = this.rail === '50-50'
-    if (manual) this.pose.name = 'Manual'
-    c.hold(this.rail ?? (this.tilt + 1e-9 >= 0.92 ? 'Manual' : null))
+    r.grinding = this.rail === '50-50' || this.rail === '5-0' || this.rail === 'Nosegrind'
+    if (manual) this.pose.name = balance
+    c.hold(this.rail ?? (this.tilt + 1e-9 >= 0.92 ? balance : null))
     return c.tick(!!r.air || !!r.rail || manual)
   }
 }
