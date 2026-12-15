@@ -14,6 +14,7 @@ import {
 } from './course.ts'
 import { bridge } from './bridge.ts'
 import { contact } from './terrain.ts'
+import { bankDelay, spinPoints } from './tricks.ts'
 import { Run } from './run.ts'
 import { skater } from './avatar.ts'
 import { buildPark } from './park.ts'
@@ -25,6 +26,7 @@ let run = new Run(),
   audio: AudioContext | undefined,
   muted = false
 let queued = false,
+  flipTap = false,
   pushTap = false,
   vrPressed = false,
   elapsed = 0,
@@ -57,28 +59,36 @@ function release() {
   run.rider.cancelJump()
   vrPressed = false
   keys.clear()
-  queued = pushTap = false
+  queued = pushTap = flipTap = false
   document.querySelectorAll('.pressed').forEach((b) => b.classList.remove('pressed'))
 }
-function restart(timed: boolean, start = spawn) {
+function restart(timed: boolean, start = spawn, tricks = false) {
   release()
-  run = new Run(start)
+  run = new Run(start, tricks)
   run.timed = timed
   run.sound = note
   elapsed = 0
-  el('mode').textContent = timed ? 'SCORE ATTACK' : 'FREE SKATE'
+  el('hud').classList.toggle('tricks', tricks)
+  el('mode').textContent = tricks ? 'TRICK SESSION' : timed ? 'SCORE ATTACK' : 'FREE SKATE'
   menu.close()
 }
 function pause() {
   release()
   el('resume').hidden = el('recover').hidden = run.finished
   el('title').textContent = run.finished ? 'Time’s up!' : 'Paused'
-  el('result').textContent =
-    run.score.toLocaleString() +
-    ' pts · ' +
-    run.laps +
-    ' full sets · Timed best ' +
-    best.toLocaleString()
+  el('tips').hidden = !!run.tricks
+  el('trickTips').hidden = !run.tricks
+  el('starts').textContent = run.tricks ? 'TRICK STARTS' : 'FREE SKATE STARTS'
+  el('result').textContent = run.tricks
+    ? run.score.toLocaleString() +
+      ' pts · ' +
+      Math.round(run.tricks.combo.pending).toLocaleString() +
+      ' unbanked'
+    : run.score.toLocaleString() +
+      ' pts · ' +
+      run.laps +
+      ' full sets · Timed best ' +
+      best.toLocaleString()
   el('trial').classList.toggle('primary', run.finished)
   menu.showModal()
 }
@@ -87,13 +97,14 @@ menu.oncancel = (e) => {
 }
 el('pause').onclick = pause
 el('resume').onclick = () => menu.close()
+el('tricks').onclick = () => restart(false, spawn, true)
 el('trial').onclick = () => restart(true)
 el('free').onclick = () => restart(false)
-el('bridge').onclick = () => restart(false, bridgeSpawn)
-el('lines').onclick = () => restart(false, lineSpawn)
-el('bowls').onclick = () => restart(false, bowlSpawn)
-el('coping').onclick = () => restart(false, copingSpawn)
-el('wall').onclick = () => restart(false, wallSpawn)
+el('bridge').onclick = () => restart(false, bridgeSpawn, !!run.tricks)
+el('lines').onclick = () => restart(false, lineSpawn, !!run.tricks)
+el('bowls').onclick = () => restart(false, bowlSpawn, !!run.tricks)
+el('coping').onclick = () => restart(false, copingSpawn, !!run.tricks)
+el('wall').onclick = () => restart(false, wallSpawn, !!run.tricks)
 el('recover').onclick = () => {
   run.recover()
   menu.close()
@@ -109,14 +120,23 @@ function press(code: string) {
   unlock()
   if (code === 'Escape') pause()
   else if (code === 'Backspace') run.recover()
-  else if (code === 'KeyR') restart(run.timed, run.start)
+  else if (code === 'KeyR') restart(run.timed, run.start, !!run.tricks)
   else {
     // A quick tap can start and finish between two display frames.
+    if (code === 'KeyJ') flipTap = true
     if (code === 'KeyW' || code === 'ArrowUp') pushTap = true
     keys.add(code)
+    if (run.tricks) trickButtons.get(code)?.classList.add('pressed')
   }
 }
+const trickButtons = new Map(
+  Array.from(document.querySelectorAll<HTMLButtonElement>('#trickKeys button'), (b) => [
+    b.dataset.key!,
+    b,
+  ]),
+)
 function lift(code: string) {
+  trickButtons.get(code)?.classList.remove('pressed')
   if (keys.delete(code) && code === 'Space' && !menu.open) queued = true
 }
 window.addEventListener('keydown', (e) => {
@@ -154,6 +174,10 @@ function controls(session?: XRSession, headYaw = 0) {
   let turn = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft')
   let push = (pushTap ? 1 : held('KeyW', 'ArrowUp')) - held('KeyS', 'ArrowDown')
   let trigger = false
+  let flip = keys.has('KeyJ'),
+    grab = keys.has('KeyK'),
+    spin = keys.has('KeyL'),
+    manual = keys.has('KeyM')
   if (session)
     for (const source of session.inputSources) {
       const pad = source.gamepad
@@ -167,11 +191,45 @@ function controls(session?: XRSession, headYaw = 0) {
           push = Math.min(1, strength)
         } else push = -1
       }
+      if (source.handedness === 'right') {
+        flip ||= !!pad.buttons[4]?.pressed
+        grab ||= !!pad.buttons[5]?.pressed
+      } else if (source.handedness === 'left') {
+        spin ||= !!pad.buttons[4]?.pressed
+        manual ||= !!pad.buttons[5]?.pressed
+      }
       if (pad.buttons[0]?.pressed) trigger = true
     }
   if (session && !trigger && vrPressed) queued = true
   vrPressed = trigger
-  return { turn, push, jump: queued, crouch: keys.has('Space') || trigger }
+  return {
+    turn,
+    push,
+    flip,
+    grab,
+    spin,
+    manual,
+    jump: queued,
+    crouch: keys.has('Space') || trigger,
+  }
+}
+function trickReadout() {
+  const session = run.tricks
+  el('line').hidden = !session?.combo.count
+  if (!session) return ''
+  const { combo, pose } = session
+  if (combo.count) {
+    el('pending').textContent = '+' + Math.round(combo.pending).toLocaleString()
+    el('lineLast').textContent =
+      combo.last + (combo.factor < 1 ? ' · ' + combo.factor * 100 + '%' : '')
+    el('progress').style.width = (100 * combo.idle) / bankDelay + '%'
+    el('bankStatus').textContent =
+      combo.count +
+      ' IN LINE · ' +
+      (combo.idle ? 'BANK IN ' + (bankDelay - combo.idle).toFixed(1) + 's' : 'UNBANKED')
+  }
+  const degrees = spinPoints(pose.degrees).degrees
+  return (pose.name === 'Spin' && degrees ? '' : pose.name) + (degrees ? ' ' + degrees + '°' : '')
 }
 function readout() {
   const r = run.rider
@@ -182,15 +240,15 @@ function readout() {
   el('score').textContent = run.score.toLocaleString()
   el('count').textContent = String(run.collected.size)
   el('count').nextElementSibling!.textContent = '/ ' + tokens.length
-  const msg = r.wallTime
-    ? 'Wallplant'
-    : r.spine
-      ? 'Spine transfer'
-      : r.rail
-        ? 'coping' in r.rail && r.rail.coping
-          ? 'Coping slide'
-          : 'Boardslide'
-        : (r.move ?? (run.flash > 0 ? run.last : r.boost ? 'Boost!' : ''))
+  const trick = trickReadout()
+  const recent = run.flash > 0 ? run.last : r.boost ? 'Boost!' : ''
+  let msg = recent
+  if (r.wallTime) msg = 'Wallplant'
+  else if (trick) msg = trick
+  else if (r.spine) msg = 'Spine transfer'
+  else if (!run.tricks && r.rail)
+    msg = 'coping' in r.rail && r.rail.coping ? 'Coping slide' : 'Boardslide'
+  else if (!run.tricks && r.move) msg = r.move
   const charging = r.charge > 0 && !r.air
   el('feedback').hidden = !charging && !msg
   el('feedback').textContent = charging
@@ -227,7 +285,7 @@ async function start() {
   if (await navigator.xr?.isSessionSupported('immersive-vr').catch(() => false)) {
     el('vr').hidden = false
     el('vr').onclick = () => {
-      restart(false)
+      restart(false, run.start, !!run.tricks)
       world.launchXR()
     }
   }
@@ -243,9 +301,12 @@ async function start() {
         elapsed += Math.min(dt, 0.1)
         if (inVR) camera.getWorldDirection(facing)
         const input = controls(world.session, Math.atan2(facing.x, -facing.z))
+        const heldFlip = input.flip
+        input.flip ||= flipTap
         while (elapsed >= step) {
           run.tick(input)
-          pushTap = queued = input.jump = false
+          pushTap = queued = input.jump = flipTap = false
+          input.flip = heldFlip
           elapsed -= step
         }
         if (run.finished) {
@@ -260,18 +321,20 @@ async function start() {
       const dx = Math.sin(r.yaw),
         dz = -Math.cos(r.yaw)
       const ground = contact(pier, r.x, r.y, r.z, r.yaw)
+      const pose = run.tricks?.pose
       avatar.pose(
         r.x,
         r.y,
         r.z,
         r.yaw,
         r.lean,
-        r.air / (r.duration || 1),
-        r.move ?? '',
+        pose?.phase ?? r.air / (r.duration || 1),
+        pose?.name ?? r.move ?? '',
         !!r.rail,
         r.wallTime ? 0.85 : r.pitch,
         r.wallTime ? 1 : Math.max(r.crouch, r.compression),
         r.roll,
+        pose?.degrees,
       )
       shadow.position.set(r.x, ground.y + 0.025, r.z)
       shadow.scale.set(0.39, 0.8, 1)
@@ -314,7 +377,7 @@ async function start() {
         }
       }
       animate(time, run.collected, camera.getWorldPosition(eye))
-      const status = online(r, time)
+      const status = online(r, time, pose)
       if (el('network').textContent !== status) el('network').textContent = status
       el('loading').hidden = true
     }

@@ -32,6 +32,11 @@
         </div>
         <div class="score"><small>SCORE</small><strong id="score">0</strong></div>
       </div>
+      <div id="line" hidden>
+        <div><span id="lineLast"></span><strong id="pending"></strong></div>
+        <div class="bankTrack"><div id="progress"></div></div>
+        <small id="bankStatus"></small>
+      </div>
       <div id="feedback" hidden></div>
       <div id="speed">
         <strong>00</strong> KM/H
@@ -40,6 +45,12 @@
       <div id="hints">
         <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Ride <kbd>Space</kbd> Hold &amp; release
         <kbd>R</kbd> Reset
+      </div>
+      <div id="trickKeys">
+        <button data-key="KeyJ"><kbd>J</kbd>Flip</button>
+        <button data-key="KeyK"><kbd>K</kbd>Grab</button>
+        <button data-key="KeyL"><kbd>L</kbd>Spin</button>
+        <button data-key="KeyM"><kbd>M</kbd>Manual</button>
       </div>
       <div id="actions">
         <button id="sound" aria-label="Toggle sound" title="Toggle sound">
@@ -64,11 +75,12 @@
       <h1 id="title">Paused</h1>
       <p id="result"></p>
       <button id="resume">Resume</button>
+      <button id="tricks">New trick session</button>
       <button id="trial">90s score attack</button>
       <button id="free">New free skate</button>
       <button id="recover">Recover rider</button>
       <div class="practice">
-        <small>FREE SKATE STARTS</small>
+        <small id="starts">FREE SKATE STARTS</small>
         <button id="bridge">Bridge ramp</button>
         <button id="lines">Rail gap</button>
         <button id="bowls">Twin bowls</button>
@@ -76,9 +88,14 @@
         <button id="wall">Wallplant</button>
       </div>
       <button id="vr" hidden>Enter VR · Experimental</button>
-      <p>
+      <p id="tips">
         Hold Ride or W to follow a line. Steer hard to skip a rail. For a wallplant, release
         Jump at the white arrow.
+      </p>
+      <p id="trickTips" hidden>
+        Tap Flip after takeoff for a late flip. Hold Grab or Spin in the air, Manual on the ground.
+        Catch rails with Flip for a darkslide, Grab for a boardslide or neither for a 50-50.
+        Ride clear for 3.36s to bank. Recovery drops unbanked points.
       </p>
       <small id="network"></small>
     </dialog>

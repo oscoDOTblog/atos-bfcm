@@ -1,3 +1,4 @@
+import { TrickSession } from './tricks.ts'
 import { pier, spawn, tokens } from './course.ts'
 import { floorAt } from './terrain.ts'
 import { Rider, step, type Controls } from './skate.ts'
@@ -10,7 +11,9 @@ export class Run {
   private stalled = 0
   private anchor = { x: 0, z: 0 }
 
-  constructor(start = spawn) {
+  tricks?: TrickSession
+  constructor(start = spawn, tricks = false) {
+    if (tricks) this.tricks = new TrickSession()
     this.start = start
     this.rider = new Rider(pier, start.x, start.z)
     this.rider.yaw = start.yaw
@@ -30,9 +33,11 @@ export class Run {
   timed = false
   sound: (hz: number) => void = () => {}
   award = (name: string, points: number) => {
-    this.combo = Math.min(8, this.combo + 1)
-    this.chain = 2.6
-    const earned = points * this.combo
+    if (!this.tricks) {
+      this.combo = Math.min(8, this.combo + 1)
+      this.chain = 2.6
+    }
+    const earned = points * (this.tricks ? 1 : this.combo)
     this.score += earned
     this.last = name + '  +' + earned
     this.flash = 1.1
@@ -40,6 +45,7 @@ export class Run {
   }
   recover(blocked = false) {
     if (this.finished) return
+    if (this.tricks) this.tricks = new TrickSession()
     const { x, y, z, yaw } = this.safe
     this.rider = new Rider(pier, x, z, y)
     this.rider.yaw = yaw
@@ -122,7 +128,11 @@ export class Run {
       return
     }
     if (input.jump && !r.air) this.sound(185)
-    r.tick(pier, input, this.award)
+    r.tick(pier, input, this.tricks?.landed ?? this.award)
+    if (this.tricks) {
+      const bank = this.tricks.tick(r, input)
+      if (bank) this.award('Banked', bank)
+    }
     this.checkProgress(input)
     if (r !== this.rider) return
     tokens.forEach(([x, z], i) => {

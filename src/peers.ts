@@ -1,9 +1,27 @@
 import * as T from 'three'
 import { skater } from './avatar.ts'
+import type { TrickPose } from './tricks.ts'
 import type { Rider } from './skate.ts'
 
 declare const __SHARED__: boolean
-const moves = ['', 'Kickflip', 'Pop shove-it', '360 flip', 'Backside 360', 'Boardslide']
+const moves = [
+  '',
+  'Kickflip',
+  'Pop shove-it',
+  '360 flip',
+  'Backside 360',
+  'Boardslide',
+  'Hardflip',
+  '360 Flip',
+  'Ollie',
+  'Indy',
+  'Method',
+  'Nose Grab',
+  'Spin',
+  'Manual',
+  '50-50',
+  'Darkslide',
+]
 export function connect(scene: T.Scene) {
   if (!__SHARED__) return () => 'SOLO'
   const socket = new WebSocket('/pier')
@@ -32,7 +50,7 @@ export function connect(scene: T.Scene) {
     }
   }
   let last = 0
-  return (r: Rider, time: number) => {
+  return (r: Rider, time: number, pose?: TrickPose) => {
     if (socket.readyState !== WebSocket.OPEN) return 'SOLO'
     if (time - last > 0.08) {
       socket.send(
@@ -42,15 +60,18 @@ export function connect(scene: T.Scene) {
           r.z,
           r.yaw,
           r.lean,
-          r.air / (r.duration || 1),
-          moves.indexOf(r.rail ? 'Boardslide' : (r.move ?? '')),
+          pose?.phase ?? r.air / (r.duration || 1),
+          moves.indexOf(
+            pose?.name.replace(/^Late /, '') ?? (r.rail ? 'Boardslide' : (r.move ?? '')),
+          ),
+          pose?.degrees ?? 0,
         ]),
       )
       last = time
     }
     for (const {
       avatar,
-      target: [x, y, z, yaw, lean, phase, move],
+      target: [x, y, z, yaw, lean, phase, move, degrees],
     } of peers.values()) {
       avatar.root.visible = Math.hypot(x - r.x, y - r.y, z - r.z) > 0.85
       const p = avatar.root.position
@@ -62,8 +83,11 @@ export function connect(scene: T.Scene) {
         lean,
         phase,
         moves[move],
-        move === 5,
+        ['Boardslide', '50-50', 'Darkslide'].includes(moves[move]),
         0,
+        0,
+        0,
+        degrees,
       )
     }
     return 'RIDERS ONLINE · ' + (1 + peers.size)

@@ -30,6 +30,24 @@ Holding a crouch builds speed once rolling. A sustained turn tightens the carve.
 
 Free skate is unlimited. **90s score attack** starts on the first push, crouch or jump. Land moving tricks, slide and collect chips within 2.6 seconds to chain points up to 8×. Timed personal bests stay in this browser when local storage is available.
 
+## Trick Session
+
+Open **Pause → New trick session** for untimed, player-controlled tricks. To practice a particular line, reopen Pause and choose a start. Each start resets the run and keeps the trick rules. **New free skate** and **90s score attack** return to automatic tricks and the original multiplier. Timed bests still belong to Score Attack.
+
+| Action | Keyboard | Touch | When to use it |
+| --- | --- | --- | --- |
+| Ollie | Release Space | Release Jump | Get rolling first. A plain moving pop earns 50 points. |
+| Flip | J | Flip | Press at takeoff for a kickflip. Steer left for a hardflip or right for a 360 flip. |
+| Late flip | J after takeoff | Flip after takeoff | Wait at least 0.18 s and leave 0.30 s of air. Charge your pop to widen the window. Late flips earn 1.5×. |
+| Grab | Hold K | Hold Grab | Hold for at least 0.12 s in the air. Choose Indy with neutral steering, Method with left or Nose Grab with right. A grab can follow a completed flip. |
+| Spin | Hold L | Hold Spin | Steer left as the spin starts to reverse direction. Each half-turn counts on a ground landing with 35° of tolerance. |
+| Manual | Hold M | Hold Manual | Roll without braking or crouching. Balance starts after 0.20 s and links the line. Scoring starts 0.72 s later. |
+| Rail | Neither, K or J | Neither, Grab or Flip | At contact choose a 50-50, boardslide or darkslide respectively. The 50-50 keeps more speed. Your choice lasts until you leave the rail. |
+
+**First line to try.** Pick **Twin bowls** and hold Ride or W. Before you reach the gold stripe, hold Flip, Grab and Spin. The flight across the spine has room for all three. Release them after landing and ride on flat ground to bank. For a simpler line, pick **Rail gap** and hold Flip through the first catch for a darkslide.
+
+The panel below your score shows pending points, the latest trick and its repeat percentage. Each repeat in one line pays 75%, then 50%, then 25% thereafter. A held trick keeps the percentage it started with. Landed tricks bank together after 3.36 seconds on the ground without a manual. A new flight, grind or active manual resets the countdown. Recovery discards the open line. Chips and full sets score immediately and stay collected under the usual set rules. The session score is local to the current run.
+
 ## Try continuous lines
 
 Open Pause and choose a **Free skate start**. Each button starts a fresh run. Press R to retry from the same spot. The bowls and rail gap are behind the original starting line, so you can also skate there during score attack.
@@ -60,12 +78,13 @@ Run `PIER_SHARED=1 npm run dev` and open two tabs. Move off the spawn point to s
 - **src/rails.ts** accepts the original straight rails or an ordered list of world-space `points` with x, y and z coordinates. Each pair needs horizontal separation. Static path lengths and tangents are cached by rail identity. Use a new object when replacing a path. Landing assistance preserves along-rail velocity, checks the flight and 1.5 m of runout, then checks again within 0.25 seconds of contact. A hard turn cancels the catch.
 - **src/mesh.ts** implements those queries using a static Three.js triangle mesh and `three-mesh-bvh`. Pass a world-space BufferGeometry to `new MeshSurfaces(geometry)` once and attach it to the course. Use outward-facing triangles, including sides and a bottom for solid decks. The rider uses upward faces within 60° of level for support. Its fourth constructor argument selects the starting elevation when multiple floors overlap. **src/bridge.ts** supplies the playable example.
 - **src/terrain.ts** samples the center and four corners of the board, tracks slope changes and predicts touchdown. Mesh walls and ceilings use an upright capsule with a 0.22 m radius, extending from 0.15 m to 1.95 m above the board. This clearance fits the Tideline avatar. The base sampler still represents continuous rideable terrain. Use mesh colliders for walls and overhangs.
+- **src/tricks.ts** owns the optional scoring rules. Use `new Run(spawn, true)` for a trick session. A standalone host can pass `session.landed` to the rider and call `session.tick(rider, input)` once after each physics step. Its return value is the newly banked score. Render `session.pose` separately from the camera.
 - **src/main.ts** creates the IWSDK World, registers SkateSystem, polls input and drives the chase camera or XR origin. Keep built-in locomotion off while this system owns movement. **src/run.ts** handles arcade rules independently.
 - **src/park.ts**, **src/avatar.ts** and **src/art.ts** are replaceable Three.js visuals. Static geometry uses merged vertex colors and a cached shadow map.
 
 ## Experimental headset path
 
-Serve over HTTPS or a trusted localhost connection on an immersive VR browser. From pause select **Enter VR** to start a new first-person free skate. Point the left stick relative to the direction you face, release to brake, and hold and release either trigger to jump. View direction stays with the headset. Use the system menu to exit. The score HUD and menus are desktop/mobile only. Board pitch, roll and impact compression affect the third-person avatar. The headset keeps control of its orientation. Continuous acceleration, jumps and rebounds have not been validated for Quest comfort or frame rate.
+Serve over HTTPS or a trusted localhost connection on an immersive VR browser. From pause select **Enter VR** to start a first-person run from the current start. Select Trick Session before entering VR for manual trick controls. The experimental mapping uses the first and second face buttons on the right controller for Flip and Grab, and the corresponding left buttons for Spin and Manual. Point the left stick relative to the direction you face, release to brake, and hold and release either trigger to jump. View direction stays with the headset. Use the system menu to exit. The score HUD and menus are desktop/mobile only. Board pitch, roll and impact compression affect the third-person avatar. The headset keeps control of its orientation. Continuous acceleration, jumps and rebounds have not been validated for Quest comfort or frame rate.
 
 ## Verify
 
@@ -75,4 +94,4 @@ npm run build
 npm run preview
 ```
 
-The Node tests cover tuning measurements, ramp launches, landing awards, charged and buffered jumps, rail assistance and exits, combo limits, course bounds and the timer. [Terrain tests](tests/terrain.test.mjs) cover stacked routes, thin walls, overhead impacts, slope momentum, crest release and landing prediction. [Line tests](tests/lines.test.mjs) exercise the practice starts, deliberate misses, direction changes, obstructed landings and recovery. The production build includes type checking. Vite reports a large main chunk from the SDK dependency graph. Benchmark on device before merging into a headset release.
+The Node tests cover tuning measurements, ramp launches, landing awards, charged and buffered jumps, rail assistance and exits, combo limits, course bounds and the timer. [Terrain tests](tests/terrain.test.mjs) cover stacked routes, thin walls, overhead impacts, slope momentum, crest release and landing prediction. [Line tests](tests/lines.test.mjs) exercise the practice starts, deliberate misses, direction changes, obstructed landings and recovery. [Trick tests](tests/tricks.test.mjs) cover timing, combined moves, repeat penalties, banking and separation from timed runs. The production build includes type checking. Vite reports a large main chunk from the SDK dependency graph. Benchmark on device before merging into a headset release.
