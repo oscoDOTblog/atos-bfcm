@@ -1,8 +1,12 @@
+import { Cable } from './rails.ts'
 import { clamp } from './motion.ts'
 import { step, type Controls, type Rider } from './skate.ts'
 
 export const bankDelay = 3.36
 const holds = {
+  Casper: [150, 125],
+  'Nose Casper': [150, 125],
+  Primo: [150, 125],
   '50-50': [100, 104],
   Boardslide: [150, 125],
   Darkslide: [300, 187.5],
@@ -14,7 +18,7 @@ const holds = {
   Tailslide: [150, 125],
 } as const
 type Hold = keyof typeof holds
-type RailMove = Exclude<Hold, 'Manual' | 'Nose manual'>
+type RailMove = Exclude<Hold, 'Manual' | 'Nose manual' | 'Casper' | 'Nose Casper' | 'Primo'>
 const flips = {
   Kickflip: 200,
   Hardflip: 300,
@@ -50,24 +54,34 @@ export class Combo {
   private rate = 0
   held: Hold | null = null
 
-  add(name: string, value: number, key = name) {
+  private credit(name: string, value: number, key: string) {
     const seen = this.repeats.get(key) ?? 0
     this.repeats.set(key, seen + 1)
     this.factor = Math.max(0.25, 1 - 0.25 * seen)
     this.pending += value * this.factor
-    this.count++
     this.last = name
     this.idle = 0
   }
 
-  hold(name: Hold | null) {
+  add(name: string, value: number, key = name) {
+    this.count++
+    this.credit(name, value, key)
+  }
+
+  slideTurn(halfTurn: number) {
+    if (!this.held) return
+    const label = this.held + ' + ' + halfTurn * 180 + '°'
+    this.credit(label, 100, label)
+  }
+
+  hold(name: Hold | null, multiplier = 1) {
     if (name === this.held) return
     this.held = name
     this.rate = 0
     if (!name) return
     const [start, rate] = holds[name]
-    this.add(name, start)
-    this.rate = rate * this.factor
+    this.add(name, start * multiplier)
+    this.rate = rate * this.factor * multiplier
   }
 
   tick(busy: boolean) {
@@ -192,6 +206,18 @@ export class TrickSession {
   private requested: RailMove | null = null
   private nose = false
   private special = ''
+  private slideDegrees = 0
+  private uninterrupted = 0
+  private credited = 0
+
+  private scoreSlide(angle: number) {
+    const delta = angle - this.slideDegrees
+    this.slideDegrees = angle
+    if (this.uninterrupted * delta < 0) this.uninterrupted = 0
+    const before = spinPoints(this.uninterrupted).degrees
+    this.uninterrupted += delta
+    if (spinPoints(this.uninterrupted).degrees > before) this.combo.slideTurn(++this.credited)
+  }
 
   // Only use confirmed movement events. The classic automatic flip and
   // quarter-second rail awards belong exclusively to the arcade rules.
@@ -201,6 +227,17 @@ export class TrickSession {
 
   tick(r: Rider, input: Controls) {
     const c = this.combo
+    if (r.box) {
+      this.flight = undefined
+      this.requested = this.rail = null
+      this.tilt = 0
+      this.special = ''
+      this.pose = r.box.pose(r.air, r.duration)
+      c.hold(r.box.state === 'slide' ? r.box.name : null)
+      if (r.box.state === 'slide') this.scoreSlide(this.pose.degrees)
+      else this.slideDegrees = this.uninterrupted = this.credited = 0
+      return c.tick(true)
+    }
     this.pose = { name: '', phase: 0, degrees: 0 }
     if (r.air) {
       this.flight ??= new Flight()
@@ -236,7 +273,12 @@ export class TrickSession {
     } else this.rail = null
     r.grinding = this.rail === '50-50' || this.rail === '5-0' || this.rail === 'Nosegrind'
     if (manual) this.pose.name = balance
-    c.hold(this.rail ?? (this.tilt + 1e-9 >= 0.92 ? balance : null))
+    c.hold(
+      r.hanging || (r.tipping && !r.speed)
+        ? null
+        : (this.rail ?? (this.tilt + 1e-9 >= 0.92 ? balance : null)),
+      r.rail instanceof Cable ? 1.5 : 1,
+    )
     return c.tick(!!r.air || !!r.rail || manual)
   }
 }

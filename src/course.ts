@@ -1,10 +1,18 @@
 import { bridge, bridgeZ } from './bridge.ts'
+import { margin } from './box-slide.ts'
+import { Cable } from './rails.ts'
 import { clamp, type Course } from './skate.ts'
 
 export const spawn = { x: 0, z: 24, yaw: 0 }
 export const bridgeSpawn = { x: -17, z: bridgeZ, yaw: Math.PI / 2 }
 export const lineSpawn = { x: 17, z: 22, yaw: Math.PI }
 export const rollSpawn = { x: -19, z: 24, yaw: Math.PI }
+export const boxSpawn = { x: -20.5, z: 22, yaw: 0 }
+export const slideBox = { x: -20.5, z: 2, halfWidth: 1, halfLength: 5, top: 0.25 }
+export const cableSpawn = { x: 21.35, z: 27, yaw: 0 }
+function span(from: number, to: number) {
+  return new Cable({ x: 21.35, y: 1.1, z: from }, { x: 21.35, y: 1.1, z: to }, 0.38, 12)
+}
 export const wallSpawn = { x: 5.5, z: -5, yaw: 0 }
 export const spine = { z: 42, radius: 6 }
 export const copingSpawn = { x: -12.8, z: 42.7, yaw: 0.4 }
@@ -54,6 +62,7 @@ export const tokens = [
 ]
 export const pier: Course = {
   surfaces: bridge,
+  slideBox,
   halfWidth: 26,
   halfLength: 54,
   minZ: -34,
@@ -92,6 +101,17 @@ export const pier: Course = {
         { x: -19, y: 0.09, z: 49 },
       ],
     },
+    {
+      drive: { from: 1.4, speed: 13, acceleration: 10 },
+      points: [
+        { x: 21.35, y: 0.08, z: 20 },
+        { x: 21.35, y: 0.08, z: 18.5 },
+        { x: 21.35, y: 1.1, z: 13 },
+        { x: 21.35, y: 1.1, z: 12 },
+      ],
+    },
+    span(8, -5),
+    span(-6.6, -19.6),
   ],
   boosts: [
     { x: 0, z: 13 },
@@ -101,7 +121,7 @@ export const pier: Course = {
   ],
   height(x, z) {
     const edge = Math.max(0, Math.abs(x) - 22, -z - 30, z - 50)
-    let h = 0.21 * edge * edge
+    let h = Math.max(0.21 * edge * edge, slideBox.top * clamp(1 + margin(slideBox, x, z) * 2))
     if (z > 32) {
       const deck = clamp(Math.min(16 - Math.abs(x), z - 32, 52 - z) / 3)
       const wall = clamp((bowlDistance(x, z) - 2) / (spine.radius - 2))

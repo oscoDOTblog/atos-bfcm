@@ -1,6 +1,41 @@
 import * as T from 'three'
 import type { Rider } from './skate.ts'
-import { atDistance, pathOf } from './rails.ts'
+import { Cable, atDistance, pathOf } from './rails.ts'
+
+// One instanced draw for all spans. The simulation supplies the exact
+// points used for grinding, including sag and any lateral deflection.
+export function drawCables(scene: T.Scene, templates: Cable[]) {
+  const count = templates.reduce((n, c) => n + c.points.length - 1, 0)
+  const links = new T.InstancedMesh(
+    new T.CylinderGeometry(0.074, 0.074, 1, 8),
+    new T.MeshStandardMaterial({ flatShading: true }),
+    count,
+  )
+  links.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  links.frustumCulled = false
+  const up = new T.Vector3(0, 1, 0),
+    delta = new T.Vector3(),
+    node = new T.Object3D()
+  for (let i = 0; i < count; i++)
+    links.setColorAt(i, new T.Color(i % 4 === 0 ? 0xfff2cc : 0xff632d))
+  scene.add(links)
+  return (cables: Cable[]) => {
+    let index = 0
+    for (const { points } of cables) {
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1],
+          b = points[i]
+        node.position.set((a.x + b.x) * 0.5, (a.y + b.y) * 0.5, (a.z + b.z) * 0.5)
+        delta.set(b.x - a.x, b.y - a.y, b.z - a.z)
+        node.scale.y = delta.length() + 0.01
+        node.quaternion.setFromUnitVectors(up, delta.normalize())
+        node.updateMatrix()
+        links.setMatrixAt(index++, node.matrix)
+      }
+    }
+    links.instanceMatrix.needsUpdate = true
+  }
+}
 
 // A single marker and a fixed pool of short streaks. No timers or per-hit
 // objects. The simulation clock freezes both effects while paused.
@@ -25,7 +60,7 @@ export function railFeedback(scene: T.Scene) {
       marker.rotation.set(p.pitch, -p.yaw, 0, 'YXZ')
       marker.scale.setScalar(0.7 + Math.min(0.65, target.time))
     }
-    sparks.visible = !!r.rail && r.speed > 1
+    sparks.visible = !!r.rail && !(r.rail instanceof Cable) && !r.tipping && r.speed > 1
     if (!sparks.visible || !r.rail) return
     const path = pathOf(r.rail)
     const sign = r.railDirection
