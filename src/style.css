@@ -417,3 +417,153 @@ h1 {
     margin-top: 10px;
   }
 }
+#tricks {
+  background: #126b70;
+}
+#tricks:hover,
+#tricks:focus-visible {
+  background: #0a8385;
+}
+#trickKeys {
+  display: none;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: var(--gap);
+  gap: 6px;
+}
+.tricks #hints {
+  display: none;
+}
+.tricks #trickKeys {
+  display: flex;
+}
+#trickKeys button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 11px;
+  font-size: 13px;
+  font-weight: 800;
+  border: 1px solid #ffffff26;
+  border-radius: 12px;
+}
+#trickKeys .pressed {
+  background: #ed512f;
+}
+#line {
+  position: absolute;
+  right: var(--gap);
+  top: calc(var(--gap) + 66px);
+  min-width: 206px;
+  background: var(--panel);
+  padding: 10px 14px;
+  border-radius: 12px;
+  box-shadow: 0 3px 0 #10112955;
+}
+#line > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  align-items: center;
+  font-size: 14px;
+}
+#pending {
+  color: var(--accent);
+  font-size: 20px;
+  font-style: italic;
+}
+.bankTrack {
+  background: #ffffff32;
+  border-radius: 4px;
+  overflow: hidden;
+  height: 5px;
+  margin: 6px 0 3px;
+}
+#progress {
+  height: 100%;
+  background: #3cf5c6;
+}
+#bankStatus {
+  font-size: 10px;
+  letter-spacing: 1.1px;
+}
+.tricks #feedback {
+  font-size: clamp(18px, 2.5vw, 36px);
+}
+@media (pointer: coarse), (max-width: 730px) {
+  .tricks #trickKeys {
+    bottom: 86px;
+    width: min(94vw, 390px);
+  }
+  #trickKeys button {
+    flex: 1;
+    justify-content: center;
+    min-height: 46px;
+    padding: 6px;
+  }
+  #trickKeys kbd {
+    display: none;
+  }
+  .tricks #actions,
+  .tricks #speed {
+    bottom: 142px;
+  }
+}
+@media (max-width: 820px) {
+  #line {
+    top: calc(var(--gap) + 60px);
+    padding: 7px 10px;
+    min-width: 172px;
+  }
+  .tricks #feedback {
+    top: max(145px, 23%);
+  }
+}
+@media (max-width: 600px) {
+  #line {
+    top: 56px;
+  }
+  #line > div:first-child {
+    font-size: 12px;
+    gap: 6px;
+  }
+  #pending {
+    font-size: 16px;
+  }
+  #bankStatus {
+    font-size: 9px;
+  }
+}
+@media (max-height: 520px) and (min-width: 570px) and (pointer: coarse),
+  (max-height: 520px) and (min-width: 570px) and (max-width: 730px) {
+  .tricks #trickKeys {
+    bottom: 20px;
+    left: 44%;
+    width: 36vw;
+  }
+  .tricks #touch button {
+    width: 10vw;
+  }
+  .tricks #speed,
+  .tricks #actions {
+    bottom: 85px;
+  }
+  .tricks #feedback {
+    top: 25%;
+    font-size: 16px;
+  }
+  #trickKeys button {
+    padding: 3px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 360px) {
+  .tricks .location {
+    font-size: 7px;
+  }
+  .tricks #line {
+    top: 70px;
+  }
+}

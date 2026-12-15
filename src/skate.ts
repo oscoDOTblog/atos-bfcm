@@ -36,6 +36,10 @@ export interface Controls {
   // A one-step release pulse. Hosts without hold input can send a tap.
   jump: boolean
   crouch?: boolean
+  flip?: boolean
+  grab?: boolean
+  spin?: boolean
+  manual?: boolean
 }
 export type Move = 'Kickflip' | 'Pop shove-it' | '360 flip' | 'Backside 360' | 'Boardslide'
 export const step = 1 / 120
@@ -77,6 +81,7 @@ export class Rider {
   private sign = 1
   private planted = false
   private popped = false
+  grinding = false
   wallTime = 0
   spine = false
   private slideTime = 0
@@ -88,6 +93,14 @@ export class Rider {
     this.x = x
     this.z = z
     this.y = floorAt(track, x, z, spawnHeight + 0.15)
+  }
+
+  get didPop() {
+    return this.popped
+  }
+
+  get trickWindow() {
+    return this.approach?.time ?? this.landingIn
   }
 
   get charge() {
@@ -386,10 +399,11 @@ export class Rider {
     const path = pathOf(rail)
     let pose = atDistance(rail, this.distance, this.sign)
     const grade = slopeGravity * Math.sin(pose.pitch)
-    this.speed = Math.max(0, this.speed - (1.2 + grade + (brake ? 12 : 0)) * step)
+    const drag = this.grinding ? 0.25 : 1.2
+    this.speed = Math.max(0, this.speed - (drag + grade + (brake ? 12 : 0)) * step)
     if (this.speed < 1) {
-      if (grade > 1.2 && !brake) this.sign *= -1
-      else if (grade >= -1.2 || brake) {
+      if (grade > drag && !brake) this.sign *= -1
+      else if (grade >= -drag || brake) {
         this.leaveRail(track, 0)
         return
       }

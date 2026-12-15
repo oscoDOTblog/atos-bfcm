@@ -36,11 +36,11 @@ function attach({ httpServer }) {
         }
         if (
           Array.isArray(pose) &&
-          pose.length === 7 &&
+          pose.length === 8 &&
           pose.every((n) => Number.isFinite(n) && Math.abs(n) < 1e6) &&
           Number.isInteger(pose[6]) &&
           pose[6] >= 0 &&
-          pose[6] <= 5 &&
+          pose[6] <= 15 &&
           Math.abs(pose[0]) <= 26 &&
           pose[1] >= 0 &&
           pose[1] <= 14 &&

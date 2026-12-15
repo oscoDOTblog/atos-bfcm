@@ -14,6 +14,7 @@ export function skater(jacket = 0xff4525) {
     deck = new T.Group()
   root.add(spin)
   spin.add(body, deck)
+  const arms = [new T.Group(), new T.Group()]
   deck.position.y = 0.12
   box(deck, ink, 0, 0, 0, 0.32, 0.05, 1.02)
   box(deck, 0xff7130, 0, -0.028, 0, 0.32, 0.016, 1.02)
@@ -30,13 +31,16 @@ export function skater(jacket = 0xff4525) {
     pole(body, pants, [0, 0.27, foot], knee, 0.097, 0.135)
     pole(body, pants, knee, [-0.07, 0.85, s * 0.12], 0.14, 0.155)
     ball(body, pants, ...(knee as [number, number, number]), 0.14, 0.135, 0.14)
-    const elbow = [-0.07 + s * 0.13, 1.02, s * 0.44]
-    const wrist = [0.23 + s * 0.15, 0.94 + s * 0.14, s * 0.63]
-    pole(body, jacket, [0, 1.34, s * 0.21], elbow, 0.14, 0.115)
-    ball(body, jacket, ...(elbow as [number, number, number]), 0.12, 0.12, 0.12)
-    pole(body, jacket, elbow, wrist, 0.117, 0.08)
-    ball(body, skin, ...(wrist as [number, number, number]), 0.078, 0.09, 0.08)
-    pole(body, white, [0, 1.34, s * 0.21], [-0.035 + s * 0.065, 1.18, s * 0.325], 0.141, 0.136)
+    const arm = arms[s === -1 ? 0 : 1]
+    arm.position.set(0, 1.34, s * 0.21)
+    const elbow = [-0.07 + s * 0.13, -0.32, s * 0.23]
+    const wrist = [0.23 + s * 0.15, -0.4, s * 0.42]
+    pole(arm, jacket, [0, 0, 0], elbow, 0.14, 0.115)
+    ball(arm, jacket, ...(elbow as [number, number, number]), 0.12, 0.12, 0.12)
+    pole(arm, jacket, elbow, wrist, 0.117, 0.08)
+    ball(arm, skin, ...(wrist as [number, number, number]), 0.078, 0.09, 0.08)
+    pole(arm, white, [0, 0, 0], [-0.035 + s * 0.065, -0.16, s * 0.115], 0.141, 0.136)
+    batch(arm)
   }
   ball(body, pants, -0.07, 0.86, 0, 0.195, 0.17, 0.26)
   ball(body, jacket, -0.03, 1.15, 0, 0.236, 0.367, 0.345)
@@ -52,9 +56,17 @@ export function skater(jacket = 0xff4525) {
   box(body, ink, 0.03, 1.773, 0.209, 0.136, 0.056, 0.015)
   for (const s of [-1, 1]) ball(body, white, 0.04 + s * 0.201, 1.61, -0.046, 0.058, 0.1, 0.102)
   batch(body)
+  body.add(...arms)
   batch(deck)
   root.traverse((part) => (part.castShadow = false))
   body.rotation.y = -0.72
+  // Rest offsets in shoulder space. Reuse the scratch vectors per skater.
+  const wrists = [new T.Vector3(0.08, -0.4, -0.42), new T.Vector3(0.38, -0.4, 0.42)].map((v) =>
+    v.normalize(),
+  )
+  const reach = new T.Vector3(),
+    inverse = new T.Matrix4(),
+    rotation = new T.Quaternion()
   return {
     root,
     pose(
@@ -69,22 +81,49 @@ export function skater(jacket = 0xff4525) {
       pitch: number,
       crouch = 0,
       roll = 0,
+      degrees = 0,
     ) {
       root.position.set(x, y, z)
       root.rotation.set(pitch, -yaw, roll - lean * 0.18, 'YXZ')
-      const t = clamp(phase),
-        pop = Math.sin(t * Math.PI)
-      // Keep the shoes on the deck as the rider lowers into the pop.
-      body.scale.y = 1 - 0.18 * crouch
+      const t = clamp(phase)
+      const grab = ['Indy', 'Method', 'Nose Grab'].includes(trick) ? t : 0
+      const manual = trick === 'Manual'
+      const pop = grab ? 0 : Math.sin(t * Math.PI)
+      const twist =
+        trick === 'Backside 360' ? t * Math.PI * 2 : slide && trick !== '50-50' ? Math.PI / 2 : 0
+      spin.rotation.y = twist + (degrees * Math.PI) / 180
+      // Keep the rear wheels down while the rider shifts weight toward the tail.
+      spin.rotation.x = manual ? 0.26 : 0
+      spin.position.y = manual ? 0.095 : 0
+      body.scale.y = 1 - 0.18 * crouch - 0.42 * grab
       body.position.y = pop * 0.32 + 0.19 * (1 - body.scale.y)
-      body.rotation.z = -lean * 0.13
-      spin.rotation.y = trick === 'Backside 360' ? t * Math.PI * 2 : slide ? Math.PI / 2 : 0
+      body.rotation.x = manual ? -0.08 : trick === 'Nose Grab' ? -0.3 * grab : 0
+      body.rotation.z = -lean * 0.13 - grab * 0.28
+      arms[0].rotation.set(-0.85 * grab, 0, 0)
+      arms[1].rotation.set(grab * 0.92, 0, -0.5 * grab)
       deck.rotation.set(
-        pop * 0.21,
-        /shove|360 flip/.test(trick) ? t * Math.PI * 2 : 0,
-        /flip/.test(trick) ? t * Math.PI * 2 : 0,
+        pop * 0.21 + (trick === 'Nose Grab' ? 0.55 : 0.25) * grab,
+        /shove|360 flip/i.test(trick) ? t * Math.PI * 2 : /hardflip/i.test(trick) ? t * Math.PI : 0,
+        trick === 'Darkslide'
+          ? Math.PI
+          : /flip/i.test(trick)
+            ? t * Math.PI * 2
+            : (trick === 'Method' ? -0.8 : 0.48) * grab,
         'YXZ',
       )
+      // Aim one bent arm at the moving deck, including during a spin.
+      if (grab) {
+        const front = trick !== 'Indy',
+          index = front ? 0 : 1
+        const arm = arms[index]
+        body.updateMatrix()
+        deck.updateMatrix()
+        inverse.copy(body.matrix).invert()
+        reach.set(trick === 'Method' ? -0.15 : 0.15, 0.04, trick === 'Nose Grab' ? -0.46 : 0)
+        reach.applyMatrix4(deck.matrix).applyMatrix4(inverse).sub(arm.position)
+        rotation.setFromUnitVectors(wrists[index], reach.normalize())
+        arm.quaternion.slerp(rotation, grab)
+      }
     },
   }
 }
