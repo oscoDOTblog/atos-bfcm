@@ -4,6 +4,8 @@ import { step } from './skate.ts'
 import { BalanceTap, speedLimit } from './motion.ts'
 import {
   bridgeSpawn,
+  cableSpawn,
+  boxSpawn,
   lineSpawn,
   wallSpawn,
   rollSpawn,
@@ -19,7 +21,8 @@ import { bankDelay, spinPoints } from './tricks.ts'
 import { Run } from './run.ts'
 import { skater } from './avatar.ts'
 import { buildPark } from './park.ts'
-import { railFeedback, grindSound } from './rail-feedback.ts'
+import { Cable } from './rails.ts'
+import { drawCables, railFeedback, grindSound } from './rail-feedback.ts'
 import { connect } from './peers.ts'
 
 const el = (id: string) => document.getElementById(id)!
@@ -31,6 +34,7 @@ let run = new Run(),
 let queued = false,
   touchRide = false,
   latePress = false,
+  exitTap = false,
   flipTap = false,
   pushTap = false,
   vrPressed = false,
@@ -73,7 +77,7 @@ function release() {
   keys.clear()
   frontTap.reset()
   rearTap.reset()
-  queued = pushTap = flipTap = latePress = false
+  queued = pushTap = flipTap = latePress = exitTap = false
   document.querySelectorAll('.pressed').forEach((b) => b.classList.remove('pressed'))
 }
 function restart(timed: boolean, start = spawn, tricks = false) {
@@ -115,6 +119,8 @@ el('tricks').onclick = () => restart(false, spawn, true)
 el('trial').onclick = () => restart(true)
 el('free').onclick = () => restart(false)
 el('bridge').onclick = () => restart(false, bridgeSpawn, !!run.tricks)
+el('box').onclick = () => restart(false, boxSpawn, !!run.tricks)
+el('cables').onclick = () => restart(false, cableSpawn, !!run.tricks)
 el('roll').onclick = () => restart(false, rollSpawn, !!run.tricks)
 el('lines').onclick = () => restart(false, lineSpawn, !!run.tricks)
 el('bowls').onclick = () => restart(false, bowlSpawn, !!run.tricks)
@@ -135,12 +141,17 @@ function press(code: string) {
   unlock()
   if (code === 'Escape') pause()
   else if (code === 'Backspace') run.recover()
+  else if (code === 'Enter' && run.rider.box?.state === 'slide') exitTap = true
   else if (code === 'KeyR') restart(run.timed, run.start, !!run.tricks)
   else {
     // A quick tap can start and finish between two display frames.
     if (run.tricks) balanceKey(code)?.press(performance.now() / 1000)
     if (code === 'Space') {
-      latePress = !!run.tricks && run.rider.air > 0.25 && (run.rider.trickWindow ?? 0) >= 0.3
+      latePress =
+        !!run.tricks &&
+        !run.rider.box &&
+        run.rider.air > 0.25 &&
+        (run.rider.trickWindow ?? 0) >= 0.3
     }
     if (code === 'KeyJ' || (code === 'Space' && latePress)) flipTap = true
     if (code === 'KeyW' || code === 'ArrowUp') pushTap = true
@@ -166,6 +177,7 @@ function lift(code: string) {
 window.addEventListener('keydown', (e) => {
   if (menu.open) return
   if (
+    (e.code === 'Enter' && run.rider.box?.state === 'slide') ||
     e.code === 'Backspace' ||
     e.code === 'Space' ||
     e.code === 'Escape' ||
@@ -247,6 +259,7 @@ function controls(session?: XRSession, headYaw = 0) {
     manual,
     noseManual,
     cruise: touchRide && !session,
+    exitSlide: exitTap,
     jump: queued,
     crouch: (!latePress && keys.has('Space')) || trigger,
   }
@@ -282,6 +295,22 @@ function readout() {
   const recent = run.flash > 0 ? run.last : r.boost ? 'Boost!' : ''
   let msg = recent
   if (r.wallTime) msg = 'Wallplant'
+  else if (r.box) msg = r.box.name
+  else if (
+    run.start === boxSpawn &&
+    !r.air &&
+    !r.rail &&
+    r.z > 7.6 &&
+    r.z < 11.4 &&
+    r.speed > 9 &&
+    Math.abs(r.x - boxSpawn.x) < 0.7 &&
+    Math.cos(r.yaw) > 0.998
+  )
+    msg = 'Jump now'
+  else if (r.hanging) msg = 'Rim stall'
+  else if (r.tipping) msg = 'Drop-in'
+  else if (r.rail instanceof Cable) msg = run.linkedCables ? 'Cables linked!' : 'Cable ride'
+  else if (r.rail && 'drive' in r.rail && r.rail.drive && r.railDirection > 0) msg = 'Launch rail'
   else if (trick) msg = trick
   else if (r.spine) msg = 'Spine transfer'
   else if (!run.tricks && r.rail)
@@ -307,6 +336,7 @@ async function start() {
   renderer.shadowMap.needsUpdate = true
   const animate = buildPark(scene)
   const rails = railFeedback(scene)
+  const cables = drawCables(scene, run.cables)
   const online = connect(scene)
   const avatar = skater()
   world.createTransformEntity(avatar.root)
@@ -344,7 +374,7 @@ async function start() {
         input.flip ||= flipTap
         while (elapsed >= step) {
           run.tick(input)
-          pushTap = queued = input.jump = flipTap = false
+          pushTap = queued = input.jump = input.exitSlide = exitTap = flipTap = false
           input.flip = heldFlip
           elapsed -= step
         }
@@ -360,10 +390,15 @@ async function start() {
       const dx = Math.sin(r.yaw),
         dz = -Math.cos(r.yaw)
       const ground = contact(pier, r.x, r.y, r.z, r.yaw)
-      const pose = run.tricks?.pose
+      const pose = run.tricks?.pose ?? r.box?.pose(r.air, r.duration)
       rails(r)
+      cables(run.cables)
       if (audio && r.rail && !scrape) scrape = grindSound(audio)
-      scrape?.(r.rail && !muted && !menu.open && !document.hidden ? r.speed : 0)
+      scrape?.(
+        r.rail && !(r.rail instanceof Cable) && !muted && !menu.open && !document.hidden
+          ? r.speed
+          : 0,
+      )
       const blend = r.railBlend,
         offset = r.railOffset
       avatar.pose(

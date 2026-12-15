@@ -5,7 +5,12 @@ import { floorAt, predict } from './terrain.ts'
 type Point = { x: number; y: number; z: number }
 export type Rail =
   | { x: number; start: number; end: number; y: number }
-  | { points: Point[]; coping?: boolean }
+  | {
+      points: Point[]
+      coping?: boolean
+      drive?: { from: number; speed: number; acceleration: number }
+    }
+  | Cable
 interface Segment {
   a: Point
   b: Point
@@ -19,7 +24,65 @@ interface Segment {
 type Path = { segments: Segment[]; length: number }
 const paths = new WeakMap<Rail, Path>()
 
-// Static paths. Horizontal projection is used for aiming, arc length for sliding.
+// Each session owns its cable state. Keep the Rail identity stable while
+// replacing the path cache so aiming, contact and drawing see one curve.
+export class Cable {
+  readonly points: Point[]
+  readonly acrossX: number
+  readonly acrossZ: number
+  offset = 0
+  velocity = 0
+  readonly a: Point
+  readonly b: Point
+  readonly sag: number
+  readonly pace: number
+  constructor(a: Point, b: Point, sag: number, pace: number) {
+    this.a = a
+    this.b = b
+    this.sag = sag
+    this.pace = pace
+    const length = Math.hypot(b.x - a.x, b.z - a.z)
+    if (!length) throw new Error('Cable anchors need horizontal separation')
+    this.acrossX = (a.z - b.z) / length
+    this.acrossZ = (b.x - a.x) / length
+    this.points = Array.from({ length: 17 }, () => ({ ...a }))
+    this.reshape()
+  }
+  private reshape() {
+    const { a, b, points } = this
+    for (let i = 0; i < points.length; i++) {
+      const t = i / (points.length - 1)
+      const bend = 4 * t * (1 - t)
+      const p = points[i]
+      p.x = a.x + (b.x - a.x) * t + this.acrossX * this.offset * bend
+      p.z = a.z + (b.z - a.z) * t + this.acrossZ * this.offset * bend
+      p.y = a.y + (b.y - a.y) * t - this.sag * bend
+    }
+    paths.delete(this)
+  }
+  kick(x: number, z: number, vx: number, vz: number, arrival: boolean) {
+    const dx = this.b.x - this.a.x,
+      dz = this.b.z - this.a.z
+    const t = clamp(((x - this.a.x) * dx + (z - this.a.z) * dz) / (dx * dx + dz * dz))
+    const lateral = vx * this.acrossX + vz * this.acrossZ
+    const side = (x - this.a.x) * this.acrossX + (z - this.a.z) * this.acrossZ
+    const dir = Math.abs(lateral) >= 0.5 ? Math.sign(lateral) : side < -0.05 ? 1 : -1
+    const impulse = arrival ? dir * Math.max(2, Math.abs(lateral)) : -lateral
+    // Bound the oscillator's energy, including repeated hops near midspan.
+    const limit = 2 * Math.PI * Math.sqrt(Math.max(0, 0.64 ** 2 - this.offset ** 2))
+    this.velocity = clamp(this.velocity + 8 * t * (1 - t) * impulse, -limit, limit)
+  }
+  advance(dt: number) {
+    if (!this.velocity && !this.offset) return
+    const omega = 2 * Math.PI
+    this.velocity -= (omega * omega * this.offset + 0.1 * omega * this.velocity) * dt
+    this.offset = clamp(this.offset + this.velocity * dt, -0.64, 0.64)
+    if (Math.abs(this.velocity) + Math.abs(this.offset) < 1e-5) this.velocity = this.offset = 0
+    this.reshape()
+  }
+}
+
+// Horizontal projection is used for aiming, arc length for sliding.
 export function pathOf(rail: Rail): Path {
   const cached = paths.get(rail)
   if (cached) return cached
@@ -339,4 +402,40 @@ export function entrySpeed(
       speed = Math.min(12, Math.sqrt(speed ** 2 + 2 * railGravity * 0.35 * (1 + hop.charge)))
   }
   return speed
+}
+
+// A rim has a downhill side. Measure it in the rider's local frame, so
+// reversing along the very same path reverses the drop-in control.
+export function lipFace(track: Course, foot: Point & { yaw: number }) {
+  const dx = Math.cos(foot.yaw),
+    dz = Math.sin(foot.yaw)
+  function sample(d: number) {
+    const x = foot.x + dx * d,
+      z = foot.z + dz * d
+    return { x, z, y: floorAt(track, x, z, foot.y + 0.1) }
+  }
+  const left = sample(-0.4),
+    right = sample(0.4)
+  const side = right.y < left.y ? 1 : -1
+  const target = side === 1 ? right : left
+  const slope = Math.atan2(sample(0.16 * side).y - target.y, 0.24)
+  if (
+    Math.abs(left.y - right.y) < 0.15 ||
+    slope < 0.3 ||
+    foot.y - target.y > 1.05 ||
+    target.y >= foot.y
+  )
+    return
+  if (
+    track.surfaces?.sweep(
+      foot.x,
+      foot.y,
+      foot.z,
+      target.x - foot.x,
+      target.y - foot.y,
+      target.z - foot.z,
+    )
+  )
+    return
+  return { side, slope, target }
 }

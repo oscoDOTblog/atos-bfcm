@@ -100,6 +100,8 @@ export function skater(jacket = 0xff4525) {
       root.position.set(x, y, z)
       root.rotation.set(pitch, -yaw, roll - lean * 0.18, 'YXZ')
       const t = clamp(phase)
+      const inverted = trick === 'Casper' || trick === 'Nose Casper'
+      const primo = trick === 'Primo'
       const grip = grips[trick]
       const grab = grip ? t : 0
       const manual =
@@ -116,8 +118,8 @@ export function skater(jacket = 0xff4525) {
       // Keep the rear wheels down while the rider shifts weight toward the tail.
       spin.position.x =
         trick === 'Noseslide' ? 0.32 * railBlend : trick === 'Tailslide' ? -0.32 * railBlend : 0
-      spin.rotation.x = manual ? tilt * 0.26 : 0
-      spin.position.y = manual ? 0.095 : 0
+      spin.rotation.x = inverted ? tilt * 0.22 * t : manual ? tilt * 0.26 : 0
+      spin.position.y = inverted ? 0.06 * t : primo ? 0.045 * t : manual ? 0.095 : 0
       body.scale.y = 1 - 0.18 * crouch - 0.42 * grab
       body.position.y = pop * 0.32 + 0.19 * (1 - body.scale.y)
       body.rotation.x = manual ? -tilt * 0.08 : trick === 'Nose Grab' ? -0.3 * grab : 0
@@ -133,11 +135,15 @@ export function skater(jacket = 0xff4525) {
             : /varial/i.test(trick)
               ? -t * Math.PI
               : 0,
-        trick === 'Darkslide'
-          ? railBlend * Math.PI
-          : /flip/i.test(trick)
-            ? t * Math.PI * 2
-            : (grip?.[2] ?? 0) * grab,
+        inverted
+          ? Math.PI * t
+          : primo
+            ? Math.PI * 0.5 * t
+            : trick === 'Darkslide'
+              ? railBlend * Math.PI
+              : /flip/i.test(trick)
+                ? t * Math.PI * 2
+                : (grip?.[2] ?? 0) * grab,
         'YXZ',
       )
       // Aim one bent arm at the moving deck, including during a spin.
