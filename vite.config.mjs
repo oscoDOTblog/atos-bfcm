@@ -44,7 +44,8 @@ function attach({ httpServer }) {
           Math.abs(pose[0]) <= 26 &&
           pose[1] >= 0 &&
           pose[1] <= 14 &&
-          Math.abs(pose[2]) <= 34
+          pose[2] >= -34 &&
+          pose[2] <= 54
         )
           broadcast(pose)
       })

@@ -3,6 +3,28 @@ import { clamp, type Course } from './skate.ts'
 
 export const spawn = { x: 0, z: 24, yaw: 0 }
 export const bridgeSpawn = { x: -17, z: bridgeZ, yaw: Math.PI / 2 }
+export const lineSpawn = { x: 17, z: 22, yaw: Math.PI }
+export const wallSpawn = { x: 5.5, z: -5, yaw: 0 }
+export const spine = { z: 42, radius: 6 }
+export const copingSpawn = { x: -12.8, z: 42.7, yaw: 0.4 }
+export const bowlSpawn = { x: -12, z: spine.z, yaw: Math.PI / 2 }
+export function bowlDistance(x: number, z: number) {
+  return Math.hypot(Math.abs(x) - spine.radius, z - spine.z)
+}
+function coping(side: number) {
+  // Leave the shared spine and the drop-in clear.
+  return {
+    coping: true,
+    points: Array.from({ length: 25 }, (_, i) => {
+      const angle = (i / 24) * Math.PI * 0.78 + 0.35
+      return {
+        x: side * (spine.radius + spine.radius * Math.cos(angle)),
+        y: 2.56,
+        z: spine.z + side * spine.radius * Math.sin(angle),
+      }
+    }),
+  }
+}
 export const banks = [
   // x, z, half width, half length, rise
   [0, 7, 4, 5, 2.35],
@@ -32,12 +54,32 @@ export const tokens = [
 export const pier: Course = {
   surfaces: bridge,
   halfWidth: 26,
-  halfLength: 34,
+  halfLength: 54,
+  minZ: -34,
+  spine,
   rails: [
     { x: -9, start: -5, end: 7, y: 0.75 },
     { x: 8, start: -9, end: 5, y: 0.75 },
     { x: -6, start: 14, end: 26, y: 0.8 },
     { x: 6, start: 15, end: 26, y: 0.8 },
+    {
+      points: [
+        { x: 17, y: 0.74, z: 32 },
+        { x: 17, y: 0.74, z: 36 },
+        { x: 17.55, y: 1.05, z: 38 },
+        { x: 18.55, y: 1.25, z: 40 },
+      ],
+    },
+    {
+      points: [
+        { x: 19.35, y: 1.18, z: 41.6 },
+        { x: 20.35, y: 0.92, z: 43.6 },
+        { x: 20.8, y: 0.7, z: 46 },
+        { x: 20.8, y: 0.7, z: 49 },
+      ],
+    },
+    coping(-1),
+    coping(1),
   ],
   boosts: [
     { x: 0, z: 13 },
@@ -46,8 +88,13 @@ export const pier: Course = {
     { x: 0, z: -18 },
   ],
   height(x, z) {
-    const edge = Math.max(0, Math.abs(x) - 22, Math.abs(z) - 30)
+    const edge = Math.max(0, Math.abs(x) - 22, -z - 30, z - 50)
     let h = 0.21 * edge * edge
+    if (z > 32) {
+      const deck = clamp(Math.min(16 - Math.abs(x), z - 32, 52 - z) / 3)
+      const wall = clamp((bowlDistance(x, z) - 2) / (spine.radius - 2))
+      h = Math.max(h, 2.4 * deck * wall ** 2)
+    }
     for (const [cx, cz, w, d, rise] of banks) {
       const u = clamp((w - Math.abs(x - cx)) / 1.5)
       const v = clamp((d - Math.abs(z - cz)) / (d - 1))
