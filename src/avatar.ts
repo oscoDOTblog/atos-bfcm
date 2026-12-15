@@ -68,9 +68,10 @@ export function skater(jacket = 0xff4525) {
       slide: boolean,
       pitch: number,
       crouch = 0,
+      roll = 0,
     ) {
       root.position.set(x, y, z)
-      root.rotation.set(pitch, -yaw, -lean * 0.18, 'YXZ')
+      root.rotation.set(pitch, -yaw, roll - lean * 0.18, 'YXZ')
       const t = clamp(phase),
         pop = Math.sin(t * Math.PI)
       // Keep the shoes on the deck as the rider lowers into the pop.
