@@ -1,15 +1,52 @@
 import { bridge, bridgeGeometry, bridgeZ } from './bridge.ts'
 import * as T from 'three'
 import { box, ball, pole, shape, batch } from './art.ts'
-import { pier, tokens, banks } from './course.ts'
+import { pier, tokens, banks, spine } from './course.ts'
+import { pathOf, atDistance } from './rails.ts'
 
 const navy = 0x24315a,
   coral = 0xff532f,
   gold = 0xffb415,
   cream = 0xfff5db,
   blue = 0x2569de
+// Paint the circles independently of the half-metre terrain triangles.
+// The rest of the park samples a single white texel and uses vertex colors.
+function bowlPaint() {
+  const canvas = document.createElement('canvas')
+  canvas.width = 1024
+  canvas.height = 512
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, 1024, 512)
+  ctx.translate(512, 256)
+  ctx.scale(32, 32)
+  ctx.fillStyle = '#ff532f'
+  ctx.fillRect(-13.5, -7.5, 27, 15)
+  for (const side of [-1, 1]) {
+    const circle = (radius: number, fill: string) => {
+      ctx.beginPath()
+      ctx.arc(side * spine.radius, 0, radius, 0, 2 * Math.PI)
+      ctx.fillStyle = fill
+      ctx.fill()
+    }
+    circle(spine.radius, '#fff5db')
+    circle(5.7, '#24315a')
+    circle(5.35, side < 0 ? '#2569de' : '#167b91')
+    circle(2, '#34c6bf')
+    circle(1.78, side < 0 ? '#2569de' : '#167b91')
+    circle(0.35, '#34c6bf')
+  }
+  ctx.fillStyle = '#ffb415'
+  ctx.fillRect(-0.35, -1.5, 0.7, 3)
+  const map = new T.CanvasTexture(canvas)
+  map.colorSpace = T.SRGBColorSpace
+  return map
+}
 function terrain() {
-  const geo = new T.PlaneGeometry(52, 68, 104, 136).rotateX(-Math.PI / 2).toNonIndexed()
+  const geo = new T.PlaneGeometry(52, 88, 104, 176)
+    .rotateX(-Math.PI / 2)
+    .translate(0, 0, 10)
+    .toNonIndexed()
   const pos = geo.attributes.position
   const colors = new Float32Array(pos.count * 3)
   for (let i = 0; i < pos.count; i += 3) {
@@ -22,7 +59,7 @@ function terrain() {
       x += u / 3
       z += v / 3
     }
-    const outer = Math.min(26 - Math.abs(x), 34 - Math.abs(z))
+    const outer = Math.min(26 - Math.abs(x), 44 - Math.abs(z - 10))
     let color =
       outer < 0.5 ? gold : outer < 4 ? blue : outer < 4.5 ? cream : outer < 6 ? 0x6999db : 0x8f9abd
     for (const [cx, cz, w, d] of banks) {
@@ -39,6 +76,14 @@ function terrain() {
                   ? blue
                   : coral
     }
+    if (z > 32 && z < 52 && Math.abs(x) < 16 && outer > 4) {
+      color = Math.abs(x) < 13 && Math.abs(z - spine.z) < 7 ? 0xffffff : navy
+    }
+    for (let j = i; j < i + 3; j++) {
+      if (color === 0xffffff)
+        geo.attributes.uv.setXY(j, 0.5 + pos.getX(j) / 32, 0.5 - (pos.getZ(j) - spine.z) / 16)
+      else geo.attributes.uv.setXY(j, 0.03, 0.5)
+    }
     const tone = new T.Color(color).multiplyScalar(
       1 + 0.025 * ((Math.floor(x / 3) + Math.floor(z / 3)) % 2),
     )
@@ -48,7 +93,7 @@ function terrain() {
   geo.computeVertexNormals()
   const floor = new T.Mesh(
     geo,
-    new T.MeshStandardMaterial({ vertexColors: true, flatShading: true }),
+    new T.MeshStandardMaterial({ map: bowlPaint(), vertexColors: true, flatShading: true }),
   )
   floor.receiveShadow = floor.castShadow = true
   return floor
@@ -74,7 +119,7 @@ function skyline() {
   box(g, 0x149dbc, 0, -4, 0, 320, 0.1, 320)
   for (let i = 0; i < 100; i++) {
     const a = i * 2.4,
-      dist = 60 + rand() * 46,
+      dist = 67 + rand() * 46,
       x = dist * Math.sin(a),
       z = dist * Math.cos(a),
       h = rand() ** 2 * 25 + 4
@@ -92,16 +137,16 @@ function skyline() {
       ball(g, 0xffe2de, x + j * 4, y + j * 0.68, z, rand() * 6 + 3, 0.35 + rand() * 0.6, 2)
   }
   // Pier supports, palms, trackside pennants and floodlights.
-  box(g, navy, 0, -2.1, 0, 57, 4, 73)
+  box(g, navy, 0, -2.1, 10, 57, 4, 93)
   for (const s of [-1, 1]) {
-    for (let i = -3; i <= 3; i++) {
+    for (let i = -3; i <= 5; i++) {
       palm(g, 28 * s, 10 * i, 7 + rand() * 8)
-      if (Math.abs(i) >= 2) palm(g, 10 * i, 36 * s, 8 + rand() * 6)
+      if (Math.abs(i) >= 2 && i <= 3) palm(g, 10 * i, 10 + 46 * s, 8 + rand() * 6)
       pole(g, navy, [26 * s, 3, 10 * i], [26 * s, 5.7, 10 * i], 0.063)
     }
     for (const y of [3.6, 4.25, 4.9])
-      pole(g, y === 4.9 ? gold : navy, [26 * s, y, -30], [26 * s, y, 30], 0.05)
-    for (const z of [-26, -5, 20]) {
+      pole(g, y === 4.9 ? gold : navy, [26 * s, y, -30], [26 * s, y, 50], 0.05)
+    for (const z of [-26, -5, 20, 44]) {
       const x = 26.7 * s
       pole(g, navy, [x, 0, z], [x, 11, z], 0.115)
       box(g, navy, x, 11, z, 3, 1, 0.4)
@@ -144,15 +189,46 @@ function details() {
         0.48 * direction
     }
   }
-  for (const r of pier.rails) {
-    for (const z of [r.start + 0.2, (r.start + r.end) / 2, r.end - 0.2]) {
-      pole(g, navy, [r.x, 0, z], [r.x, r.y, z], 0.065)
-      box(g, navy, r.x, 0.05, z, 0.45, 0.1, 0.32)
-    }
-    pole(g, gold, [r.x, r.y, r.start], [r.x, r.y, r.end], 0.094)
-    for (const s of [-1, 1])
-      box(g, cream, r.x + s * 0.65, 0.008, (r.start + r.end) / 2, 0.08, 0.015, r.end - r.start)
+  // Wallplant takeoff stripe and target on the bridge support.
+  for (const side of [-1, 1]) {
+    box(g, cream, 5.5 + side * 0.51, 0.012, -9.5, 1.18, 0.024, 0.22).rotation.y = side * -0.45
+    box(g, coral, 5.5, -0.19 * side + 1.7, -12.19, 0.3, 0.3, 0.022).rotation.z = Math.PI / 4
   }
+  for (const r of pier.rails) {
+    const path = pathOf(r)
+    const coping = 'coping' in r && r.coping
+    for (const { a, b } of path.segments) {
+      pole(g, gold, [a.x, a.y, a.z], [b.x, b.y, b.z], 0.094)
+      ball(g, gold, a.x, a.y, a.z, 0.095, 0.095, 0.095)
+    }
+    const supports = Math.ceil(path.length / (coping ? 1.25 : 6))
+    for (let i = 0; i <= supports; i++) {
+      const { x, y, z } = atDistance(r, 0.2 + ((path.length - 0.4) * i) / supports, 1)
+      const floor = pier.height(x, z)
+      pole(g, navy, [x, floor, z], [x, y, z], 0.065)
+      if (!coping) box(g, navy, x, floor + 0.05, z, 0.45, 0.1, 0.32)
+    }
+    if (!coping)
+      for (const { a, b, ux, uz, span } of path.segments)
+        for (const s of [-1, 1])
+          box(
+            g,
+            cream,
+            (a.x + b.x) / 2 + uz * s * 0.65,
+            0.008,
+            (a.z + b.z) / 2 - ux * s * 0.65,
+            0.08,
+            0.015,
+            span,
+          ).rotation.y = Math.atan2(ux, uz)
+  }
+  // Mark the rising line and the gap between gold rails.
+  for (const z of [28, 29, 30])
+    for (const side of [-1, 1])
+      box(g, navy, 17 + side * 0.48, 0.01, z, 1.1, 0.02, 0.23).rotation.y = side * 0.46
+  for (let i = -1; i <= 1; i++)
+    box(g, coral, 18.95 + i * 0.2, 0.012, 40.8 + i * 0.4, 1.85, 0.024, 0.24).rotation.y =
+      Math.atan(0.5)
   for (const { x, z } of pier.boosts) {
     box(g, navy, x, 0.012, z, 3, 0.024, 3.2)
     for (let j = -1; j <= 1; j++)
@@ -235,8 +311,8 @@ export function buildPark(scene: T.Scene) {
   Object.assign(light.shadow.camera, {
     left: -48,
     right: 48,
-    top: 48,
-    bottom: -48,
+    top: 58,
+    bottom: -58,
     near: 0.1,
     far: 120,
   })

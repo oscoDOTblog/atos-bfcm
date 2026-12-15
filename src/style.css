@@ -255,6 +255,25 @@ dialog {
   text-align: center;
   box-shadow: 0 16px 60px #15172d99;
 }
+dialog,
+dialog button {
+  touch-action: pan-y;
+}
+.practice {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin: 18px 0 8px;
+  align-items: center;
+}
+.practice button {
+  padding: 10px 3px;
+  font-size: 14px;
+  margin: 0;
+}
+.practice small {
+  color: var(--accent);
+}
 dialog::backdrop {
   background: #0d13266b;
   backdrop-filter: blur(5px);
@@ -268,7 +287,7 @@ dialog button {
   font-weight: bold;
   background: #343851;
 }
-dialog button:first-of-type,
+dialog > #resume,
 #trial.primary {
   background: var(--accent);
   color: var(--dark);
@@ -376,5 +395,25 @@ h1 {
   }
   dialog button {
     padding: 8px;
+  }
+}
+
+@media (max-height: 660px) {
+  dialog {
+    padding: 14px 20px;
+  }
+  dialog h1 {
+    font-size: 28px;
+    margin: 4px 0;
+  }
+  dialog p {
+    margin: 8px 0;
+  }
+  dialog > button {
+    padding: 8px;
+    margin: 6px 0;
+  }
+  .practice {
+    margin-top: 10px;
   }
 }

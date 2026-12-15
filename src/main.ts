@@ -2,7 +2,16 @@ import { World, createSystem, SessionMode } from '@iwsdk/core'
 import * as T from 'three'
 import { step } from './skate.ts'
 import { speedLimit } from './motion.ts'
-import { bridgeSpawn, pier, spawn, tokens } from './course.ts'
+import {
+  bridgeSpawn,
+  lineSpawn,
+  wallSpawn,
+  bowlSpawn,
+  copingSpawn,
+  pier,
+  spawn,
+  tokens,
+} from './course.ts'
 import { bridge } from './bridge.ts'
 import { contact } from './terrain.ts'
 import { Run } from './run.ts'
@@ -62,7 +71,7 @@ function restart(timed: boolean, start = spawn) {
 }
 function pause() {
   release()
-  el('resume').hidden = run.finished
+  el('resume').hidden = el('recover').hidden = run.finished
   el('title').textContent = run.finished ? 'Time’s up!' : 'Paused'
   el('result').textContent =
     run.score.toLocaleString() +
@@ -81,6 +90,14 @@ el('resume').onclick = () => menu.close()
 el('trial').onclick = () => restart(true)
 el('free').onclick = () => restart(false)
 el('bridge').onclick = () => restart(false, bridgeSpawn)
+el('lines').onclick = () => restart(false, lineSpawn)
+el('bowls').onclick = () => restart(false, bowlSpawn)
+el('coping').onclick = () => restart(false, copingSpawn)
+el('wall').onclick = () => restart(false, wallSpawn)
+el('recover').onclick = () => {
+  run.recover()
+  menu.close()
+}
 el('sound').onclick = () => {
   muted = !muted
   el('sound').classList.toggle('off', muted)
@@ -91,6 +108,7 @@ function press(code: string) {
   if (menu.open) return
   unlock()
   if (code === 'Escape') pause()
+  else if (code === 'Backspace') run.recover()
   else if (code === 'KeyR') restart(run.timed, run.start)
   else {
     // A quick tap can start and finish between two display frames.
@@ -103,7 +121,13 @@ function lift(code: string) {
 }
 window.addEventListener('keydown', (e) => {
   if (menu.open) return
-  if (e.code === 'Space' || e.code === 'Escape' || e.code.startsWith('Arrow')) e.preventDefault()
+  if (
+    e.code === 'Backspace' ||
+    e.code === 'Space' ||
+    e.code === 'Escape' ||
+    e.code.startsWith('Arrow')
+  )
+    e.preventDefault()
   if (!e.repeat) press(e.code)
 })
 window.addEventListener('keyup', (e) => lift(e.code))
@@ -158,7 +182,15 @@ function readout() {
   el('score').textContent = run.score.toLocaleString()
   el('count').textContent = String(run.collected.size)
   el('count').nextElementSibling!.textContent = '/ ' + tokens.length
-  const msg = r.move ?? (r.rail ? 'Boardslide' : run.flash > 0 ? run.last : r.boost ? 'Boost!' : '')
+  const msg = r.wallTime
+    ? 'Wallplant'
+    : r.spine
+      ? 'Spine transfer'
+      : r.rail
+        ? 'coping' in r.rail && r.rail.coping
+          ? 'Coping slide'
+          : 'Boardslide'
+        : (r.move ?? (run.flash > 0 ? run.last : r.boost ? 'Boost!' : ''))
   const charging = r.charge > 0 && !r.air
   el('feedback').hidden = !charging && !msg
   el('feedback').textContent = charging
@@ -237,8 +269,8 @@ async function start() {
         r.air / (r.duration || 1),
         r.move ?? '',
         !!r.rail,
-        r.pitch,
-        Math.max(r.crouch, r.compression),
+        r.wallTime ? 0.85 : r.pitch,
+        r.wallTime ? 1 : Math.max(r.crouch, r.compression),
         r.roll,
       )
       shadow.position.set(r.x, ground.y + 0.025, r.z)

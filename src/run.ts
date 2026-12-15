@@ -6,10 +6,15 @@ export class Run {
   rider: Rider
   readonly start: typeof spawn
 
+  private safe: typeof spawn & { y: number }
+  private stalled = 0
+  private anchor = { x: 0, z: 0 }
+
   constructor(start = spawn) {
     this.start = start
     this.rider = new Rider(pier, start.x, start.z)
     this.rider.yaw = start.yaw
+    this.safe = { ...start, y: this.rider.y }
   }
 
   collected = new Set<number>()
@@ -33,6 +38,68 @@ export class Run {
     this.flash = 1.1
     this.sound(380 + this.combo * 65)
   }
+  recover(blocked = false) {
+    if (this.finished) return
+    const { x, y, z, yaw } = this.safe
+    this.rider = new Rider(pier, x, z, y)
+    this.rider.yaw = yaw
+    // A held push should carry us past the obstruction on the next attempt.
+    if (blocked) {
+      for (let i = 0; i < 12; i++) {
+        const angle = yaw + (Math.ceil(i / 2) * (i % 2 ? 1 : -1) * Math.PI) / 6
+        const dx = 5 * Math.sin(angle),
+          dz = -5 * Math.cos(angle)
+        if (
+          Math.abs(x + dx) > pier.halfWidth ||
+          z + dz < (pier.minZ ?? -pier.halfLength) ||
+          z + dz > pier.halfLength
+        )
+          continue
+        if (
+          !pier.surfaces?.sweep(x, y, z, dx, 0, dz) &&
+          Math.abs(floorAt(pier, x + dx, z + dz, y + 0.15) - y) < 0.2
+        ) {
+          this.rider.yaw = angle
+          break
+        }
+      }
+    }
+    this.stalled = 0
+    this.last = 'Back on deck'
+    this.flash = 1
+  }
+
+  private checkProgress(input: Controls) {
+    const { x, y, z, yaw, speed, air, rail, pitch, roll } = this.rider
+    const moving = Math.hypot(x - this.anchor.x, z - this.anchor.z) > 0.15
+    if (moving || air || rail || input.push <= 0 || input.crouch) {
+      this.stalled = 0
+      this.anchor.x = x
+      this.anchor.z = z
+    } else if ((this.stalled += step) >= 0.75) {
+      this.recover(true)
+      return
+    }
+    if (
+      air ||
+      rail ||
+      speed < 1 ||
+      Math.abs(pitch) + Math.abs(roll) > 0.15 ||
+      Math.abs(x) > pier.halfWidth - 2 ||
+      z < (pier.minZ ?? -pier.halfLength) + 2 ||
+      z > pier.halfLength - 2 ||
+      Math.hypot(x - this.safe.x, z - this.safe.z) < 2
+    )
+      return
+    const dx = 2 * Math.sin(yaw),
+      dz = -2 * Math.cos(yaw)
+    if (
+      Math.abs(floorAt(pier, x + dx, z + dz, y + 0.15) - y) < 0.15 &&
+      !pier.surfaces?.sweep(x, y, z, dx, 0, dz)
+    )
+      this.safe = { x, y, z, yaw }
+  }
+
   tick(input: Controls) {
     if (this.finished) return
     if (input.push > 0 || input.jump || input.crouch) this.started = true
@@ -44,8 +111,20 @@ export class Run {
     if ((this.chain -= step) <= 0) this.combo = 0
     this.flash -= step
     const r = this.rider
+    if (
+      !Number.isFinite(r.x + r.y + r.z + r.yaw + r.vy + r.speed) ||
+      r.y < -1 ||
+      Math.abs(r.x) > pier.halfWidth ||
+      r.z < (pier.minZ ?? -pier.halfLength) ||
+      r.z > pier.halfLength
+    ) {
+      this.recover()
+      return
+    }
     if (input.jump && !r.air) this.sound(185)
     r.tick(pier, input, this.award)
+    this.checkProgress(input)
+    if (r !== this.rider) return
     tokens.forEach(([x, z], i) => {
       if (
         !this.collected.has(i) &&
