@@ -3,7 +3,8 @@ import { batch, box, pole } from '../art.ts'
 import { skater } from '../avatar.ts'
 import { gravity } from '../motion.ts'
 import { atDistance, pathOf } from '../rails.ts'
-import type { Rider, Course } from '../skate.ts'
+import type { Rider } from '../skate.ts'
+import type { Track } from './simulation.ts'
 
 const up = new T.Vector3(0, 1, 0)
 type Point = { x: number; y: number; z: number }
@@ -102,7 +103,7 @@ function plaza(scene: T.Scene) {
   return sky
 }
 
-function geometry(track: Course) {
+function geometry(track: Track) {
   const frame = new T.Group(),
     guide = new T.Group()
   const tint = new T.MeshBasicMaterial({
@@ -113,6 +114,11 @@ function geometry(track: Course) {
     side: T.DoubleSide,
   })
   const border = new T.LineDashedMaterial({ color: 0x007d97, dashSize: 0.22, gapSize: 0.12 })
+  for (const d of track.decks) {
+    box(frame, 0x8d93b3, d.x, d.height / 2, d.z, d.width, d.height, d.depth)
+    box(frame, 0xe9e6f0, d.x, d.height - 0.02, d.z, d.width + 0.04, 0.04, d.depth + 0.04)
+    box(frame, 0xff6843, d.x, d.height - 0.06, d.z - d.depth / 2 - 0.02, d.width, 0.08, 0.02)
+  }
   for (const rail of track.rails) {
     const { segments, length } = pathOf(rail)
     const ends = [segments[0].a, ...segments.map((s) => s.b)]
@@ -153,7 +159,9 @@ function geometry(track: Course) {
         ),
     )
     const normals = ends.map((p, i) => {
-      const delta = point(ends[Math.min(i + 1, ends.length - 1)]).sub(point(ends[Math.max(i - 1, 0)]))
+      const delta = point(ends[Math.min(i + 1, ends.length - 1)]).sub(
+        point(ends[Math.max(i - 1, 0)]),
+      )
       delta.y = 0
       if (i > 0) indices.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i, 2 * i - 1, 2 * i + 1)
       vertices.push(p.x, p.y, p.z, p.x, p.y, p.z)
@@ -188,14 +196,15 @@ function geometry(track: Course) {
 
 // Preview the release at the current speed and charge, then sample the
 // ballistic path to the predicted rail crossing or the flat deck.
-function trajectory(r: Rider, track: Course) {
+function trajectory(r: Rider, track: Track) {
   let origin = r
   if (!r.air) {
     origin = r.previewPop(track)
   }
   const plan = origin.railTarget
   const t =
-    plan?.time ?? (origin.vy + Math.sqrt(Math.max(0, origin.vy ** 2 + 2 * gravity * origin.y))) / gravity
+    plan?.time ??
+    (origin.vy + Math.sqrt(Math.max(0, origin.vy ** 2 + 2 * gravity * origin.y))) / gravity
   const p = plan
     ? atDistance(plan.rail, plan.distance, plan.sign)
     : {
@@ -218,7 +227,14 @@ export function view(host: HTMLElement) {
   const sun = new T.DirectionalLight(0xffecd2, 2.05)
   sun.castShadow = true
   sun.shadow.mapSize.set(1536, 1536)
-  Object.assign(sun.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 0.2, far: 65 })
+  Object.assign(sun.shadow.camera, {
+    left: -17,
+    right: 17,
+    top: 17,
+    bottom: -17,
+    near: 0.2,
+    far: 65,
+  })
   sun.shadow.normalBias = 0.013
   sun.shadow.bias = -0.0001
   scene.add(sun, sun.target, new T.HemisphereLight(0xfff8fb, 0x9eaee6, 1.81))
@@ -249,12 +265,16 @@ export function view(host: HTMLElement) {
   new ResizeObserver(resize).observe(host)
   resize()
   let parts: ReturnType<typeof geometry> | undefined
-  let lastTrack: Course | undefined,
+  let lastTrack: Track | undefined,
     width = -1,
-    follow = 0
+    follow = 0,
+    fov = 48,
+    dip = 0
   const matrix = new T.Matrix4()
+  const aim = new T.Vector3(),
+    goal = new T.Vector3()
   return (
-    track: Course,
+    track: Track,
     r: Rider,
     angle: number,
     arc: boolean,
@@ -337,12 +357,38 @@ export function view(host: HTMLElement) {
     const range = (angle === 2 ? 6 : 5.5) * Math.min(1.65, scale)
     const height = angle === 1 ? 2.4 : angle === 2 ? 1.3 : 2.05
     const ahead = angle === 1 ? 2.9 : 1.9
+    // Look ahead along the rail or toward a targeted landing, so upcoming
+    // bends and transfers enter the frame before the rider reaches them.
+    goal.set(r.x + Math.sin(follow) * ahead, r.y + 0.92, r.z - Math.cos(follow) * ahead)
+    if (r.rail) {
+      const length = pathOf(r.rail).length
+      const p = atDistance(
+        r.rail,
+        Math.min(length, Math.max(0, r.railDistance + r.railDirection * 4)),
+        r.railDirection,
+      )
+      goal.lerp(new T.Vector3(p.x, p.y + 0.6, p.z), 0.45)
+    } else if (r.railTarget) {
+      const t = r.railTarget
+      const p = atDistance(t.rail, t.distance, t.sign)
+      goal.lerp(new T.Vector3(p.x, p.y + 0.6, p.z), 0.35)
+    }
+    if (reset) aim.copy(goal)
+    else aim.lerp(goal, 1 - Math.exp(-dt * 9))
+    // Widen the view with speed and settle the camera briefly on landing.
+    const target = 48 + 10 * Math.min(1, Math.max(0, (r.speed - 6) / 9)) ** 1.5
+    fov = reset ? target : fov + (target - fov) * (1 - Math.exp(-dt * 3))
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov = fov
+      camera.updateProjectionMatrix()
+    }
+    dip = Math.max(r.compression * 0.22, dip * Math.exp(-dt * 10))
     camera.position.set(
       r.x + Math.sin(side - follow) * range,
-      r.y + height * scale ** 0.5,
+      r.y + height * scale ** 0.5 - dip,
       r.z + Math.cos(side - follow) * range,
     )
-    camera.lookAt(r.x + Math.sin(follow) * ahead, r.y + 0.92, r.z - Math.cos(follow) * ahead)
+    camera.lookAt(aim.x, aim.y - dip * 0.5, aim.z)
     sky.position.copy(camera.position)
     sun.position.set(r.x - 11, 19, r.z - 10)
     sun.target.position.set(r.x, 0, r.z)

@@ -307,11 +307,29 @@ h2 {
 #models [aria-pressed='true'] {
   color: var(--lime);
 }
-#demo {
+#demo,
+#line {
   width: 100%;
   height: 42px;
   margin: 12px 0 10px;
   font-size: 14px;
+}
+#line {
+  margin-top: 0;
+  background: #ffcf3a;
+  color: #151718;
+}
+#line:hover {
+  background: #ffe07a;
+}
+#flowToggle {
+  display: flex;
+  align-items: center;
+  margin-top: 15px;
+}
+#caption.boost {
+  background: #ffcf3a;
+  color: #191b22;
 }
 p {
   font-size: 12px;
@@ -332,6 +350,10 @@ p {
 }
 #results .caught {
   color: var(--lime);
+}
+#layouts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
 }
 #layouts button {
   font-size: 11px;

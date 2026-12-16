@@ -68,8 +68,8 @@ Run the same starts on the baseline and candidate. Alternate which build goes fi
 | --- | --- | --- |
 | 3A.12 · Isolated playground | Available at `/playground` in development and production builds. | Try straight, curved, sloped and separated rails. Compare both riders with the same controls. |
 | 3A.13 · Continuous guidance | Experimental only. The planner rechecks the airborne path on each simulation tick, favors an existing reachable rail and reduces help when it would oppose steering. Direct deck contact remains available. | Run the 100 ms case, then try steering out, a missed takeoff, a low attraction setting and mirrored start offsets. |
-| 3A.14 · Commitment and transfers | Next tuning pass after player feedback. | Compare exit speed, accidental recatches and stance across the gap. |
-| 3A.15 · Jump and camera | Pending. | Pick a camera view, compare charged jumps and check visibility at landings. |
+| 3A.14 · Grind transitions | In the playground behind **Flow mechanics**. Rail-to-rail forks and merges, side-pop lane changes, regrinds, downhill gain, low rail-end hops, grind boosts and speed kept through catches. Five layouts, including a 90 m Flow circuit. [Flow lines](../README.md#flow-lines--3a143a15). | Ride line completes five minutes on the circuit with no ground contact and both branches. Then judge by hand whether ten minutes of free skating stays fun. |
+| 3A.15 · Jump and camera | In the playground behind **Flow mechanics**. Press-to-jump with release trimming, stronger air steering, softer crooked landings, rail look-ahead, speed FOV and a landing dip. | Compare taps and holds on keyboard and touch. Check that look-ahead never hides the landing and that FOV changes don't cause discomfort. |
 | 3A.16 · Integration | Pending player and headset checks. | Validate the preferred settings against real pier obstacles, cable motion and Quest frame time before enabling them in the main game. |
 
 ## 3B · Give the player a reason to retry

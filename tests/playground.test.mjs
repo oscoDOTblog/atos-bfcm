@@ -67,7 +67,8 @@ test('reach and attraction are independent and have no effect on the current con
 })
 
 test('all layouts are rideable, including a transfer across two distinct rails', () => {
-  for (const layout of layouts)
+  // The 3A.14 layouts have their own cases in flow.test.mjs.
+  for (const layout of layouts.slice(0, 4))
     for (const experimental of [false, true]) {
       const t = run(new Trial(course(layout), defaults, experimental), jump, 216)
       assert.deepEqual(t.catches, layout === 'Transfer' ? [0, 1] : [0])
@@ -97,7 +98,8 @@ test('continuous guidance respects steering out, ignored rails and obstructions'
 })
 
 test('a charged preview uses the rider’s charge and cannot advance the live board', () => {
-  const t = new Trial(course('Straight'), defaults, true)
+  // Flow jumps on the press, so charging applies to the release-to-jump rider.
+  const t = new Trial(course('Straight'), { ...defaults, flow: false }, true)
   const r = t.rider
   const short = r.previewPop(t.track)
   run(t, () => ({ ...neutral, crouch: true }), 60)
