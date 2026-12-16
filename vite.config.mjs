@@ -54,7 +54,19 @@ function attach({ httpServer }) {
     })
   })
 }
+// Match the public route even when the browser omits the trailing slash.
+function playgroundRoute({ middlewares }) {
+  middlewares.use((req, _res, next) => {
+    if (req.url) req.url = req.url.replace(/^\/playground\/?(?=\?|$)/, '/playground/index.html')
+    next()
+  })
+}
 export default {
+  build: {
+    rollupOptions: {
+      input: { pier: 'index.html', playground: 'playground/index.html' },
+    },
+  },
   define: {
     __SHARED__: JSON.stringify(process.env.PIER_SHARED === '1'),
     __RIDE_BUILD__: JSON.stringify(
@@ -62,5 +74,12 @@ export default {
         'local',
     ),
   },
-  plugins: [{ name: 'pier', configureServer: attach, configurePreviewServer: attach }],
+  plugins: [
+    { name: 'pier', configureServer: attach, configurePreviewServer: attach },
+    {
+      name: 'playground',
+      configureServer: playgroundRoute,
+      configurePreviewServer: playgroundRoute,
+    },
+  ],
 }

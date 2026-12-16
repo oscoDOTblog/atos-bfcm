@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#15161a" />
+    <title>Rail playground · Tideline</title>
+    <link rel="stylesheet" href="/src/playground/style.css" />
+  </head>
+  <body>
+    <header>
+      <svg id="brand" viewBox="0 0 42 32" aria-hidden="true">
+        <path fill="currentColor" d="M9 2h33l-5 8H4zm-5 11h27l-5 8H0zm9 11h12l-5 7H8z" />
+      </svg>
+      <b>TIDELINE</b><span class="divider"></span>
+      <h1>Rail playground</h1>
+      <a href="/"
+        >Back to pier <svg viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12" /></svg
+      ></a>
+    </header>
+    <main>
+      <section id="stage" aria-label="Skating simulation">
+        <div id="scene"></div>
+        <div id="hud">
+          <div id="motion"><i></i><strong id="state">Ready</strong><span id="speed">8.0</span> m/s</div>
+          <button id="camera" title="Switch camera (C)">
+            <svg viewBox="0 0 24 24">
+              <path d="M3 7h5l2-3h4l2 3h5v13H3z" />
+              <circle cx="12" cy="13" r="4" /></svg
+            ><span>Angle</span>
+          </button>
+        </div>
+        <div id="caption" role="status">Jump now to catch the rail</div>
+        <div id="touch">
+          <div>
+            <button data-key="KeyA" aria-label="Left">←</button
+            ><button data-key="KeyD" aria-label="Right">→</button>
+          </div>
+          <div>
+            <button data-key="KeyS">Brake</button><button data-key="KeyW">Push</button
+            ><button data-key="Space">Jump</button>
+          </div>
+        </div>
+        <div id="transport">
+          <button id="play" aria-label="Play" title="Play or pause (P)">
+            <svg viewBox="0 0 24 24">
+              <path id="playIcon" fill="currentColor" stroke="none" d="M6 3v18l14-9Z" />
+            </svg>
+          </button>
+          <button id="frame" aria-label="Advance one physics tick" title="Step one tick (.)">
+            <svg viewBox="0 0 24 24"><path d="m5 5 10 7-10 7zM19 5v14" /></svg>
+          </button>
+          <button id="restart" aria-label="Restart" title="Restart (R)">
+            <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6" /></svg>
+          </button>
+          <span class="divider"></span>
+          <select id="rate" aria-label="Playback speed">
+            <option value=".25">¼× slow</option>
+            <option value=".5">½× slow</option>
+            <option value="1" selected>1× speed</option>
+          </select>
+          <output id="tick">Tick 0</output>
+          <div id="keys">
+            <span><kbd>W</kbd> Push</span><span><kbd>A</kbd><kbd>D</kbd> Steer</span
+            ><span><kbd>S</kbd> Brake</span><span><kbd>Space</kbd> Jump</span>
+          </div>
+        </div>
+      </section>
+      <aside>
+        <section>
+          <h2>Controller</h2>
+          <div id="models" class="segmented">
+            <button data-mode="0" aria-pressed="false">Current</button
+            ><button data-mode="1" aria-pressed="true">Experimental</button>
+          </div>
+          <button id="demo">
+            <svg viewBox="0 0 24 24"><path d="M2 12h4l3-8 5 16 3-8h5" /></svg>Run 100 ms test
+          </button>
+          <p id="summary">
+            One jump, then 100 ms of left steering. Both controllers get the same inputs.
+          </p>
+          <div id="results" hidden aria-live="polite">
+            <span>Current<strong id="initial"></strong></span
+            ><span>Experimental<strong id="candidate"></strong></span>
+          </div>
+        </section>
+        <section>
+          <h2>Rail layout</h2>
+          <div id="layouts" class="segmented">
+            <button aria-pressed="true">
+              <svg viewBox="0 0 32 18"><path d="M3 5h26M6 5v9m20-9v9" /></svg>Straight
+            </button>
+            <button aria-pressed="false">
+              <svg viewBox="0 0 32 18"><path d="M3 12Q14 0 29 5M6 9v6m20-10v9" /></svg>Curved
+            </button>
+            <button aria-pressed="false">
+              <svg viewBox="0 0 32 18"><path d="M3 4h8l12 7h6M6 4v10m20-3v3" /></svg>Sloped
+            </button>
+            <button aria-pressed="false">
+              <svg viewBox="0 0 32 18"><path d="M2 6h10m8 2h10M5 6v8m22-6v6" /></svg>Transfer
+            </button>
+          </div>
+        </section>
+        <section>
+          <h2>Tuning <button id="reset">Defaults</button></h2>
+          <div class="sliders">
+            <label for="pace"
+              >Approach speed <output for="pace"></output
+              ><input id="pace" type="range" min="4" max="14" step=".5"
+            /></label>
+            <label for="offset"
+              >Start offset <output for="offset"></output
+              ><input id="offset" type="range" min="-2" max="2" step=".05"
+            /></label>
+            <label for="strength"
+              >Attraction <output for="strength"></output
+              ><input id="strength" type="range" min="0" max="1" step=".05"
+            /></label>
+            <label for="radius"
+              >Assist radius <output for="radius"></output
+              ><input id="radius" type="range" min=".25" max="2" step=".05"
+            /></label>
+          </div>
+          <p id="tuneHint">Attraction and radius affect Experimental only.</p>
+        </section>
+        <section id="view">
+          <h2>Overlays</h2>
+          <label><i></i>Jump path &amp; landing<input type="checkbox" id="arc" checked /></label>
+          <label><i></i>Assist zone<input type="checkbox" id="zone" checked /></label>
+        </section>
+      </aside>
+    </main>
+    <script type="module" src="/src/playground/main.ts"></script>
+  </body>
+</html>

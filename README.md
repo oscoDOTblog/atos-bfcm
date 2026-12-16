@@ -6,6 +6,19 @@ An original arcade skatepark for browser and experimental WebXR play. Built with
 
 [Phase roadmap](docs/roadmap.md) · [Skating changes and replay lab](docs/physics-v2.md) · [Mechanics audit](docs/rail-feel.md) · [Physics and gameplay analysis](docs/BFCM-physics-and-gameplay.md) · [Tuning and test cases](docs/BFCM-tuning.json)
 
+## Rail playground
+
+Open `/playground` on the same host, including a Vercel preview. For example, use `http://localhost:5173/playground` with the development server. This separate Three.js page uses the same board and fixed-step rider as Sunset Pier without loading IWSDK, multiplayer, scoring or the full park.
+
+1. Select **Defaults**, **Straight**, then **Run 100 ms test**. Both riders start 60 cm off the centerline at 8 m/s, jump and steer left for 12 simulation ticks. The original controller cancels the catch. Experimental catches at tick 53. The displayed time starts at tick zero. This is one controlled case.
+2. Choose **Current** or **Experimental** to inspect either rider during or after the same run. Choose **¼× slow** before replaying to see where their paths diverge. Try the test with other offsets or rail layouts. The button keeps your tuning.
+3. Press **R** to line up again. Tap **Space** to jump, or hold to charge and release to pop. Hold **W** to push, **S** to brake and **A/D** to steer. Try steering out during a jump or popping sideways off the rail. Touch controls support simultaneous steer and jump.
+4. Press **P** to pause or resume, **.** for one 120 Hz step and **C** for angled, chase or side view. The test freezes after one second. Restart and ride freely to follow the full transfer. **Back to pier** returns to the main game.
+
+Speed and offset restart both riders. Attraction and radius tune the experimental controller during manual riding. Adjust either before running the scripted test to compare a new setting. The cyan strip shows the assist search width. Board angle, speed, runout and clearance also affect eligibility. Zero attraction disables magnetic guidance while leaving direct deck contact possible. Yellow dots show an estimated jump assuming the current heading and target. The gold ring predicts a landing and a green flash confirms contact.
+
+See [playground tests](tests/playground.test.mjs) and [the rollout plan](docs/roadmap.md).
+
 ## Play
 
 Use Node 22.18+ and WebGL 2.

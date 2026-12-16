@@ -60,7 +60,12 @@ export const step = 1 / 120
 
 type Award = (move: BoxMove | Move | 'Wallplant' | 'Spine transfer', value: number) => void
 
+// Omitted in the pier game. The playground supplies independent controls
+// for the reach of the planner and the fraction of steering it applies.
+export type RailAssist = { radius: number; strength: number }
+
 export class Rider {
+  assist?: RailAssist
   x: number
   y: number
   z: number
@@ -175,6 +180,17 @@ export class Rider {
     return clamp(this.held / chargeTime)
   }
 
+  // The flat playground can preview a release without advancing live controls.
+  previewPop(track: Course) {
+    const copy = new Rider(track, this.x, this.z, this.y)
+    copy.speed = this.speed
+    copy.yaw = this.yaw
+    copy.assist = this.assist
+    copy.bufferedHold = this.held
+    copy.pop(track)
+    return copy
+  }
+
   cancelJump() {
     this.chargeSpent = false
     this.held = this.buffered = this.bufferedHold = 0
@@ -183,36 +199,91 @@ export class Rider {
   private aim(track: Course, target?: Rail, lift = false) {
     const vx = this.speed * Math.sin(this.yaw),
       vz = -this.speed * Math.cos(this.yaw)
-    this.approach = planRail(
-      track,
-      this,
-      vx,
-      this.vy,
-      vz,
-      this.ignoredRail,
-      this.recentRail - 0.25,
-      target,
-      lift,
-      this.boardSpin,
-      this.spinRate,
-      // Cables already advanced this tick. The last simulation step
-      // before contact uses the curve one tick earlier than flight time.
-      target instanceof Cable && this.approach
-        ? target.forecast(Math.max(0, this.approach.time - step), step)
-        : undefined,
-    )
+    const assist = this.assist
+    this.approach =
+      assist?.strength === 0
+        ? undefined
+        : planRail(
+            track,
+            this,
+            vx,
+            this.vy,
+            vz,
+            this.ignoredRail,
+            this.recentRail - 0.25,
+            target,
+            lift,
+            this.boardSpin,
+            this.spinRate,
+            // Cables already advanced this tick. The last simulation step
+            // before contact uses the curve one tick earlier than flight time.
+            target instanceof Cable && this.approach
+              ? target.forecast(Math.max(0, this.approach.time - step), step)
+              : undefined,
+            assist?.radius,
+          )
     const plan = this.approach
     if (plan) {
       this.vy = plan.vy
-      this.yaw = Math.atan2(plan.vx, -plan.vz)
-      this.speed = Math.hypot(plan.vx, plan.vz)
+      const weight = assist?.strength ?? 1
+      const x = assist ? vx + (plan.vx - vx) * weight : plan.vx
+      const z = assist ? vz + (plan.vz - vz) * weight : plan.vz
+      this.yaw = Math.atan2(x, -z)
+      this.speed = Math.hypot(x, z)
     }
     return plan ?? predict(track, this.x, this.y, this.z, vx, this.vy, vz)
+  }
+
+  // Follow the actual flight, keeping the original line while it is reachable.
+  // A steering correction can turn off guidance without suppressing deck contact.
+  private followFlight(track: Course, turn: number, assist: RailAssist) {
+    this.locked = false
+    this.yaw += this.lean * 1.15 * step
+    const previous = this.approach
+    this.approach = undefined
+    if (!assist.strength || this.planted || this.box || this.spine) return
+    const dx = Math.sin(this.yaw),
+      dz = -Math.cos(this.yaw)
+    const vx = this.speed * dx,
+      vz = this.speed * dz
+    const search = (target?: Rail) =>
+      planRail(
+        track,
+        this,
+        vx,
+        this.vy,
+        vz,
+        this.ignoredRail,
+        this.recentRail - 0.25,
+        target,
+        false,
+        this.boardSpin,
+        this.spinRate,
+        target instanceof Cable && previous && previous.time <= 0.25
+          ? target.forecast(Math.max(0, previous.time - step), step)
+          : undefined,
+        assist.radius,
+      )
+    const plan = previous ? (search(previous.rail) ?? search()) : search()
+    if (!plan) return
+    // A correction opposing the player's turn would tug them back onto
+    // the line. Fade that force with input, leaving physical hits available.
+    const side = (plan.vx - vx) * -dz + (plan.vz - vz) * dx
+    const resistance = side * turn < 0 ? Math.abs(turn) : 0
+    const weight = (1 - Math.exp(-18 * assist.strength * step)) * (1 - resistance)
+    if (resistance > 0.95 && Math.abs(side) > 0.5) return
+    this.approach = plan
+    this.duration = this.air + plan.time
+    const x = vx + (plan.vx - vx) * weight
+    const z = vz + (plan.vz - vz) * weight
+    this.yaw = Math.atan2(x, -z)
+    this.speed = Math.hypot(x, z)
   }
 
   // The initial correction leaves steering live. Recheck the chosen path just
   // before contact, including the capsule sweep, then hold that heading.
   private guide(track: Course, turn: number) {
+    if (this.assist) return this.followFlight(track, turn, this.assist)
     // Count continuous time in one direction. Two opposite corrections
     // should not add up to a deliberate exit.
     const side = Math.abs(turn) > 0.6 ? Math.sign(turn) : 0
@@ -942,6 +1013,7 @@ export class Rider {
         this.speed > 3 &&
         !this.held &&
         Math.abs(turn) <= 0.6 &&
+        this.assist?.strength !== 0 &&
         entryAhead(track, this.x, this.y, this.z, this.yaw) &&
         planRail(
           track,
@@ -951,6 +1023,12 @@ export class Rider {
           -this.speed * Math.cos(this.yaw),
           this.ignoredRail,
           0,
+          undefined,
+          false,
+          0,
+          0,
+          undefined,
+          this.assist?.radius,
         )
       )
         this.launch(track, 6)

@@ -237,6 +237,7 @@ export function planRail(
   spin = 0,
   spinRate = 0,
   forecast?: Cable,
+  reach = 1,
 ) {
   const { x, y, z } = origin
   const speed = Math.hypot(vx, vz)
@@ -281,7 +282,7 @@ export function planRail(
       const correction = Math.hypot(change, Math.max(0, launch - vy - Math.max(0, rise)))
       const gap = boardMiss(miss, across)
       const rank = gap + turnCost(along / speed) + Math.abs(miss) * 0.01 + time * 0.001
-      if (gap > 1 || correction > 5 || rank >= cost) continue
+      if (gap > reach || correction > 5 || rank >= cost) continue
       const ax = vx + change * s.uz,
         az = vz - change * s.ux
       if (

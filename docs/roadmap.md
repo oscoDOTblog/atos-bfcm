@@ -2,12 +2,13 @@
 
 **Next playable goal** · At Rail gap, a player can aim for a rail, feel the catch immediately, carry speed over the gap and choose whether to stay on the line or pop away. Then give that line a reason to play again with a timed route and a one-minute trick challenge.
 
-**Status** · Phases 3A.7–3A.10 are implemented on `dev/physics-v2`. Phase 3A.11 has automated and browser results. Player preference and Quest tests remain open. See the [replay lab and comparison](physics-v2.md). Phase 3B and later features are planned.
+**Status** · Phases 3A.7–3A.10 are implemented on `dev/physics-v2`. Phase 3A.11 has automated and browser results. Player preference and Quest tests remain open. See the [replay lab and comparison](physics-v2.md). The [standalone rail playground](../README.md#rail-playground) now hosts the 3A.12–3A.13 experiment. Hold Phase 3B until the controller is validated.
 
 | Order | What changes for the player | Decision |
 | --- | --- | --- |
 | 3A.7–3A.8 | Repeat a line and get predictable speed, steering and jump height. | Which differences come from the approach? |
 | 3A.9–3A.11 | Pick a rail, feel the catch, transfer or leave on purpose. | Is the new version more responsive while preserving control? |
+| 3A.12–3A.16 | Compare the original and continuous approaches on repeatable rails. | Can players catch and leave a line intentionally? |
 | 3B.1–3B.3 | Race through gates, chase a score, save a best and retry. | Is there a complete reason to replay Sunset Pier? |
 | 3C and 4 | Discover alternate lines, master new tricks, then challenge friends. | Which additions create more choices on a familiar route? |
 
@@ -60,6 +61,16 @@ Run the same starts on the baseline and candidate. Alternate which build goes fi
 | Cable run and Casper box | Link both spans, then land a separate box slide. | Leave the cable early or miss the box without scoring. |
 
 **Move to 3B** when `npm test` and `npm run build` pass, the deliberate misses still work and the candidate improves the reported problem in paired play. If only the visual change helps, ship that alone. If results are mixed, retain the baseline for that case and document the remaining issue. Track headset readiness separately below.
+
+## 3A.12–3A.16 · Standalone rail playground
+
+| Phase | Status | Playtest |
+| --- | --- | --- |
+| 3A.12 · Isolated playground | Available at `/playground` in development and production builds. | Try straight, curved, sloped and separated rails. Compare both riders with the same controls. |
+| 3A.13 · Continuous guidance | Experimental only. The planner rechecks the airborne path on each simulation tick, favors an existing reachable rail and reduces help when it would oppose steering. Direct deck contact remains available. | Run the 100 ms case, then try steering out, a missed takeoff, a low attraction setting and mirrored start offsets. |
+| 3A.14 · Commitment and transfers | Next tuning pass after player feedback. | Compare exit speed, accidental recatches and stance across the gap. |
+| 3A.15 · Jump and camera | Pending. | Pick a camera view, compare charged jumps and check visibility at landings. |
+| 3A.16 · Integration | Pending player and headset checks. | Validate the preferred settings against real pier obstacles, cable motion and Quest frame time before enabling them in the main game. |
 
 ## 3B · Give the player a reason to retry
 
