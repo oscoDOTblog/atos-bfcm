@@ -36,7 +36,16 @@ export interface Track extends Course {
   endless: boolean
   // The ground is shaped, so the view draws the height field.
   terrain: boolean
+  // Rails that sound and spark like a concrete edge instead of steel.
+  concrete: Set<Rail>
 }
+
+// Presentation cues raised by the simulation, drained by the page.
+export type Cue =
+  | { kind: 'land'; impact: number; clean: boolean }
+  | { kind: 'catch'; concrete: boolean }
+  | { kind: 'boost' }
+  | { kind: 'revert' }
 
 // 3A.16 sandbox. Full-width quarter pipes close both ends of the plaza.
 const qp = { radius: 3.5, height: 2, start: 22 }
@@ -91,6 +100,7 @@ export function course(layout: Layout): Track {
   const start = { x: 0, y, z: -1.6 }
   const rails: Rail[] = []
   const decks: Deck[] = []
+  const concrete = new Set<Rail>()
   if (layout === 'Curved') {
     const points = [start]
     for (let i = 0; i <= 28; i++) {
@@ -185,14 +195,18 @@ export function course(layout: Layout): Track {
           y: 0.6,
         })),
       },
-      // Grindable inner edges of the ledges.
-      ...ledges.map((l) => ({
+    )
+    // Grindable inner edges of the ledges.
+    for (const l of ledges) {
+      const edge = {
         points: [
           { x: l.x - Math.sign(l.x) * 1.55, y: 0.43, z: l.z - 3.4 },
           { x: l.x - Math.sign(l.x) * 1.55, y: 0.43, z: l.z + 3.4 },
         ],
-      })),
-    )
+      }
+      rails.push(edge)
+      concrete.add(edge)
+    }
   } else rails.push({ points: [start, { x: 0, y, z: -16 }] })
   const sandbox = layout === 'Sandbox'
   const height = (x: number, z: number) => {
@@ -207,6 +221,7 @@ export function course(layout: Layout): Track {
     loop: layout === 'Flow circuit',
     endless: layout === 'Flow circuit' || sandbox,
     terrain: sandbox,
+    concrete,
     height,
     halfWidth: 24,
     halfLength: 32,
@@ -233,6 +248,9 @@ export class Trial {
   laps = 0
   // Ticks spent rolling on the ground since the first catch.
   grounded = 0
+  // Landings of at least 0.3 s with no twist to correct and a soft impact.
+  clean = 0
+  cues: Cue[] = []
   private pulsed = false
 
   constructor(track: Track, setup: Setup, experimental: boolean) {
@@ -244,7 +262,21 @@ export class Trial {
   advance(input: Controls) {
     const r = this.rider
     const previous = r.rail
+    const flight = r.air,
+      boosts = r.boosts,
+      reverts = r.reverts
     r.tick(this.track, input, () => {})
+    if (r.boosts > boosts) this.cues.push({ kind: 'boost' })
+    if (r.reverts > reverts) this.cues.push({ kind: 'revert' })
+    if (flight && !r.air) {
+      if (r.rail) this.cues.push({ kind: 'catch', concrete: this.track.concrete.has(r.rail) })
+      else {
+        const clean = flight >= 0.3 && !r.landingTwist && r.compression < 0.75
+        if (clean) this.clean++
+        this.cues.push({ kind: 'land', impact: r.compression, clean })
+      }
+    }
+    if (this.cues.length > 32) this.cues.splice(0, this.cues.length - 32)
     // Flow grinds on a square stance. Broadside slides keep the higher drag.
     if (r.assist?.flow) r.grinding = r.railStance === '50-50'
     if (previous !== r.rail) {

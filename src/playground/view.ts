@@ -4,7 +4,8 @@ import { skater } from '../avatar.ts'
 import { gravity } from '../motion.ts'
 import { atDistance, pathOf } from '../rails.ts'
 import type { Rider } from '../skate.ts'
-import type { Track } from './simulation.ts'
+import type { Cue, Track } from './simulation.ts'
+import { effects } from './feel.ts'
 
 const up = new T.Vector3(0, 1, 0)
 type Point = { x: number; y: number; z: number }
@@ -307,6 +308,7 @@ export function view(host: HTMLElement) {
   const center = new T.Mesh(new T.CircleGeometry(0.095, 24), ring.material)
   ring.add(center)
   scene.add(avatar.root, dots, ring)
+  const feel = effects(scene)
   const resize = () => {
     const { clientWidth: w, clientHeight: h } = host
     if (!w || !h) return
@@ -333,6 +335,8 @@ export function view(host: HTMLElement) {
     zone: boolean,
     dt: number,
     reset: boolean,
+    cues: Cue[] = [],
+    elapsed = dt,
   ) => {
     if (track !== lastTrack) {
       if (parts) {
@@ -408,6 +412,8 @@ export function view(host: HTMLElement) {
       ring.scale.setScalar(1.4 - r.railAge * 8)
       ring.material.color.setHex(0xb9ff57)
     }
+    for (const cue of cues) feel.cue(cue, r)
+    feel.frame(r, track, elapsed, reset)
     const diff = r.yaw - follow
     follow = reset
       ? r.yaw

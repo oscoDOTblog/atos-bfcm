@@ -37,7 +37,11 @@ The caption turns gold in the last 0.3 s before a rail end. Jump then for up to 
 
 With Flow on, the rider follows terrain the way a board does. Gravity across your heading turns you toward the fall line, so a carve up a quarter pipe or bowl wall comes back down by itself. If you run out of speed facing uphill, you revert and roll back down fakie. Ledge and platform sides block you like walls, so you need an ollie to get on top. Flow off keeps the old behavior, which stalls on a slope.
 
-See [playground tests](tests/playground.test.mjs), [flow tests](tests/flow.test.mjs), [sandbox tests](tests/sandbox.test.mjs) and [the rollout plan](docs/roadmap.md).
+### Game feel · 3A.17
+
+Steel rails throw orange sparks and ledges throw a few grey ones. Above 9 m/s, two faint trails follow the wheels. A landing after at least 0.3 s in the air, with no twist to correct and a soft impact, counts as clean: a green ring pulses and the caption counts it. A hard landing pulses white. Every sound is synthesized: wheel roll pitched by speed, steel and concrete grinds, a catch click, a landing thump, a boost chime and a revert tap. Sound starts on your first key or tap. Turn it off under **Overlays**.
+
+See [playground tests](tests/playground.test.mjs), [flow tests](tests/flow.test.mjs), [sandbox tests](tests/sandbox.test.mjs), [feel tests](tests/feel.test.mjs) and [the rollout plan](docs/roadmap.md).
 
 ## Play
 

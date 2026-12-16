@@ -3,6 +3,7 @@ import { Trial, course, layouts, correction, defaults } from './simulation.ts'
 
 type Tuning = 'speed' | 'offset' | 'strength' | 'radius'
 import { view } from './view.ts'
+import { sounds } from './feel.ts'
 
 const el = (id: string) => document.getElementById(id)!
 const input = (id: string) => el(id) as HTMLInputElement
@@ -10,6 +11,8 @@ const buttons = (id: string) => Array.from(el(id).querySelectorAll('button'))
 const models = buttons('models'),
   tracks = buttons('layouts')
 const render = view(el('scene'))
+const audio = sounds()
+let landed = -Infinity
 const setup = { ...defaults }
 let track = course(layouts[0]),
   mode = 1,
@@ -141,6 +144,9 @@ el('play').onclick = toggle
 el('restart').onclick = () => reset()
 el('frame').onclick = next
 for (const id of ['zone', 'arc']) input(id).onchange = () => (refresh = true)
+input('sound').onchange = () => (audio.enabled = input('sound').checked)
+for (const type of ['keydown', 'pointerdown'])
+  document.addEventListener(type, () => audio.unlock(), { capture: true })
 window.addEventListener('resize', () => (refresh = true))
 new ResizeObserver(() => (refresh = true)).observe(el('scene'))
 
@@ -201,7 +207,22 @@ document.addEventListener('visibilitychange', () => {
 function draw(dt: number) {
   const t = runs[mode],
     r = t.rider
-  render(track, r, viewpoint, input('arc').checked, input('zone').checked, dt, snap)
+  const cues = t.cues.splice(0)
+  if (cues.some((c) => c.kind === 'land' && c.clean)) landed = performance.now()
+  for (const other of runs) other.cues.length = 0
+  for (const cue of cues) audio.cue(cue)
+  const rate = Number((el('rate') as HTMLSelectElement).value)
+  render(
+    track,
+    r,
+    viewpoint,
+    input('arc').checked,
+    input('zone').checked,
+    dt,
+    snap,
+    cues,
+    active ? dt * rate : 0,
+  )
   snap = false
   el('state').textContent = t.state
   el('speed').textContent = r.speed.toFixed(1)
@@ -229,6 +250,7 @@ function draw(dt: number) {
   else if (r.declinedRail) message = 'Steering cancelled the catch'
   else if (r.charge > 0) message = 'Release to jump · ' + Math.round(r.charge * 100) + '%'
   else if (r.rail) message = 'On rail · Jump to pop off' + laps
+  else if (!r.air && t.clean && performance.now() - landed < 700) message = 'Clean landing · ' + t.clean
   else if (r.railTarget) message = 'Rail ' + (track.rails.indexOf(r.railTarget.rail) + 1) + ' targeted'
   el('caption').textContent = message
   el('caption').classList.toggle('boost', r.boosting && active)
@@ -248,6 +270,7 @@ function loop(now: number) {
     refresh = false
     draw(dt)
   }
+  audio.update(runs[mode].rider, track, active && !document.hidden)
   requestAnimationFrame(loop)
 }
 reset()
