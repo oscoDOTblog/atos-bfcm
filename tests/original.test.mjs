@@ -177,6 +177,42 @@ test('a jump that would boardslide rolls into a darkslide instead of a flip', ()
   assert.ok(['50-50', '5-0', 'Nosegrind'].includes(straight.session.pose.name))
 })
 
+test('sideways grinds come from real jumps, frontside and backside', () => {
+  // Jump at a rail from either side. Distance across decides which part of
+  // the board arrives: short of the rail the nose, past it the tail.
+  const land = (side, degrees, distance) => {
+    const rail = { x: 0, start: -60, end: 60, y: 0.5 }
+    const s = scene({ height: () => 0, rails: [rail] }, 8)
+    s.rider.x = side * distance
+    s.rider.yaw = (-side * degrees * Math.PI) / 180
+    s.tick(tap)
+    while (s.rider.air) s.tick()
+    assert.ok(s.rider.rail)
+    return s
+  }
+  for (const side of [-1, 1]) {
+    for (const [degrees, distance, stance] of [
+      [10, 0.6, 'straight'],
+      [30, 1.0, 'Bluntslide'],
+      [30, 1.7, 'Darkslide'],
+      [30, 2.3, 'Noseslide'],
+      [45, 1.8, 'Bluntslide'],
+      [45, 2.9, 'Noseslide'],
+    ]) {
+      const { pose } = land(side, degrees, distance).session
+      const label = JSON.stringify([side, degrees, distance, pose])
+      if (stance === 'straight') assert.ok(['50-50', '5-0', 'Nosegrind'].includes(pose.name), label)
+      else {
+        assert.equal(pose.name, stance, label)
+        // Coming from the left the nose turns right, and the other way round.
+        assert.equal(pose.side, side, label)
+        if (stance === 'Noseslide') assert.equal(pose.shift, side, label)
+        if (stance === 'Bluntslide') assert.equal(pose.shift, -side, label)
+      }
+    }
+  }
+})
+
 test('raised rails need a jump and cables run at 9 m/s', () => {
   const held = original(course.lineSpawn)
   for (let i = 0; i < 6 / step; i++) {

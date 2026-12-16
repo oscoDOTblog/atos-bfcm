@@ -524,7 +524,13 @@ async function start() {
           (r.landingTwist * 180) / Math.PI +
           (r.fakie ? 180 : 0),
         blend,
-        { turns: pose?.turns, somersault: pose?.somersault, stand },
+        {
+          turns: pose?.turns,
+          somersault: pose?.somersault,
+          side: pose?.side,
+          shift: pose?.shift,
+          stand,
+        },
       )
       shadow.position.set(r.x, ground.y + 0.025, r.z)
       shadow.scale.set(0.39, 0.8, 1)

@@ -146,6 +146,7 @@ export class OriginalSession implements Session {
   private planted = false
   private rail: Hold | null = null
   private dark = false
+  private facing = { side: 1, shift: 0 }
   private straight: Hold | null = null
   private balance = 0
   private balanceNose = false
@@ -240,6 +241,7 @@ export class OriginalSession implements Session {
         // The deck is already rolled over when a darkslide lands.
         phase: this.dark ? 1 : 0,
         degrees: 0,
+        ...(this.rail ? this.facing : undefined),
       }
       this.label = this.pose.name
     }
@@ -500,6 +502,12 @@ export class OriginalSession implements Session {
     this.straight ??= this.chance(0.5) ? 'Nosegrind' : this.chance(0.5) ? '50-50' : '5-0'
     this.rail = coping ? this.pick(copingStances) : stance === 'straight' ? this.straight : stance
     this.dark = r.dark = this.rail === 'Darkslide'
+    // Spinning or approaching from the other side reverses a slide. Past a
+    // quarter turn the rider is switch, so the body turns the other way.
+    const { angle } = r.deck
+    const lead = Math.sin(angle) > 0 ? 1 : -1
+    const tip = this.rail === 'Noseslide' ? -1 : this.rail === 'Bluntslide' ? 1 : 0
+    this.facing = { side: Math.cos(angle) < 0 ? lead : -lead, shift: lead * tip }
     r.grinding = this.rail === this.straight
   }
 

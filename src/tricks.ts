@@ -129,6 +129,10 @@ export type TrickPose = {
   degrees: number
   // Deck rotations so far, when a flip turns more than once.
   turns?: number
+  // Sideways grinds. Which way the nose turns, positive to the left, and which
+  // side of the rail the middle of the board sits on, positive to the right.
+  side?: number
+  shift?: number
   // Body rotation in radians, positive for a backflip.
   somersault?: number
 }

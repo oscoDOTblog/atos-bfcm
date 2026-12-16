@@ -106,7 +106,10 @@ export class Rider {
   // while rail assistance bends the flight path underneath it.
   turned = 0
   private input = 0
+  // The line picked at takeoff and how far off center the jump would land.
+  // Deck contact can come a few ticks before the predicted crossing.
   private railMiss = 0
+  private railPick?: Rail
   private rest = 0
   private tricking = false
   private sinceLanding = Infinity
@@ -320,7 +323,10 @@ export class Rider {
       this.speed = Math.hypot(x, z)
       if (this.original) this.boardSpin -= wrap(this.yaw - heading)
     }
-    if (!target) this.railMiss = plan?.miss ?? 0
+    if (!target) {
+      this.railMiss = plan?.miss ?? 0
+      this.railPick = plan?.rail
+    }
     return plan ?? predict(track, this.x, this.y, this.z, vx, this.vy, vz)
   }
 
@@ -1148,7 +1154,7 @@ export class Rider {
     return best
   }
 
-  private latch(hit: RailContact, planned = false) {
+  private latch(hit: RailContact) {
     const { rail, distance, sign } = hit
     const p = atDistance(rail, distance, sign)
     // The deck can land square, broadside or on a tip. Keep the
@@ -1173,6 +1179,8 @@ export class Rider {
         true,
       )
     const turn = wrap(boardAngle)
+    const planned = rail === this.railPick
+    this.railPick = undefined
     this.deck = {
       angle: turn,
       offset: planned ? this.railMiss : lateral,
@@ -1232,7 +1240,7 @@ export class Rider {
         Math.abs(p.y - this.y) <= 0.25 &&
         visibleContact(track, this, p)
       ) {
-        this.latch({ ...plan, kind: 'air' }, true)
+        this.latch({ ...plan, kind: 'air' })
         return
       }
     }
@@ -1466,6 +1474,7 @@ export class Rider {
         }
         if (this.original && Math.cos(this.boardSpin) < 0) this.fakie = !this.fakie
         this.sinceLanding = 0
+        this.railPick = undefined
         // A half turn is a valid switch landing. Correct only the residual angle.
         const error = this.boardSpin - Math.PI * Math.round(this.boardSpin / Math.PI)
         if (this.speed > 1 && Math.abs(error) > Math.PI / 60) {
