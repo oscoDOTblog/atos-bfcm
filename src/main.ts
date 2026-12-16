@@ -24,10 +24,19 @@ import { buildPark } from './park.ts'
 import { Cable } from './rails.ts'
 import { drawCables, railFeedback, grindSound } from './rail-feedback.ts'
 import { connect } from './peers.ts'
+import { sounds } from './playground/feel.ts'
 
 const el = (id: string) => document.getElementById(id)!
 const menu = el('menu') as HTMLDialogElement
-let run = new Run(),
+let lab: ReturnType<typeof import('./ride-lab.ts').mountLab> | undefined
+// 3A.18: opt in to the Flow rider with ?flow or the pause menu.
+let flow = false
+try {
+  flow = localStorage.getItem('pier-flow') === '1'
+} catch {}
+if (new URLSearchParams(location.search).has('flow')) flow = true
+const feel = sounds()
+let run = new Run(spawn, false, flow),
   audio: AudioContext | undefined,
   scrape: ReturnType<typeof grindSound> | undefined,
   muted = false
@@ -37,12 +46,19 @@ let queued = false,
   exitTap = false,
   flipTap = false,
   pushTap = false,
-  vrPressed = false,
+  heldTrigger: XRInputSource | undefined,
   elapsed = 0,
   best = 0
-try {
-  best = Number(localStorage.getItem('pier-best')) || 0
-} catch {}
+// Flow changes the physics, so its timed best is kept separately.
+const bestKey = () => (flow ? 'pier-best-flow' : 'pier-best')
+function loadBest() {
+  try {
+    best = Number(localStorage.getItem(bestKey())) || 0
+  } catch {
+    best = 0
+  }
+}
+loadBest()
 const keys = new Set<string>()
 const frontTap = new BalanceTap(),
   rearTap = new BalanceTap()
@@ -54,6 +70,7 @@ const unlock = () => {
   if (!muted && window.AudioContext) {
     audio ??= new AudioContext()
     if (audio.state === 'suspended') void audio.resume()
+    if (flow) feel.unlock()
   }
 }
 function note(hz: number) {
@@ -73,7 +90,9 @@ run.sound = note
 function release() {
   scrape?.(0)
   run.rider.cancelJump()
-  touchRide = vrPressed = false
+  touchRide = false
+  heldTrigger = undefined
+  lab?.stop()
   keys.clear()
   frontTap.reset()
   rearTap.reset()
@@ -82,12 +101,13 @@ function release() {
 }
 function restart(timed: boolean, start = spawn, tricks = false) {
   release()
-  run = new Run(start, tricks)
+  run = new Run(start, tricks, flow)
   run.timed = timed
   run.sound = note
   elapsed = 0
   el('hud').classList.toggle('tricks', tricks)
-  el('mode').textContent = tricks ? 'TRICK SESSION' : timed ? 'SCORE ATTACK' : 'FREE SKATE'
+  el('mode').textContent =
+    (tricks ? 'TRICK SESSION' : timed ? 'SCORE ATTACK' : 'FREE SKATE') + (flow ? ' · FLOW' : '')
   menu.close()
 }
 function pause() {
@@ -126,12 +146,30 @@ el('lines').onclick = () => restart(false, lineSpawn, !!run.tricks)
 el('bowls').onclick = () => restart(false, bowlSpawn, !!run.tricks)
 el('coping').onclick = () => restart(false, copingSpawn, !!run.tricks)
 el('wall').onclick = () => restart(false, wallSpawn, !!run.tricks)
+function flowLabel() {
+  el('flowRider').textContent = 'Flow rider · ' + (flow ? 'On' : 'Off')
+  el('flowRider').setAttribute('aria-pressed', String(flow))
+  // Flow takes off on the press. Holding only adds height.
+  el('jumpHint').textContent = flow ? 'Jump' : 'Hold & release'
+}
+flowLabel()
+el('flowRider').onclick = () => {
+  flow = !flow
+  try {
+    localStorage.setItem('pier-flow', flow ? '1' : '0')
+  } catch {}
+  loadBest()
+  flowLabel()
+  unlock()
+  restart(false, run.start, !!run.tricks)
+}
 el('recover').onclick = () => {
   run.recover()
   menu.close()
 }
 el('sound').onclick = () => {
   muted = !muted
+  feel.enabled = !muted
   el('sound').classList.toggle('off', muted)
   unlock()
   note(520)
@@ -140,8 +178,10 @@ function press(code: string) {
   if (menu.open) return
   unlock()
   if (code === 'Escape') pause()
-  else if (code === 'Backspace') run.recover()
-  else if (code === 'Enter' && run.rider.box?.state === 'slide') exitTap = true
+  else if (code === 'Backspace') {
+    release()
+    run.recover()
+  } else if (code === 'Enter' && run.rider.box?.state === 'slide') exitTap = true
   else if (code === 'KeyR') restart(run.timed, run.start, !!run.tricks)
   else {
     // A quick tap can start and finish between two display frames.
@@ -219,7 +259,8 @@ function controls(session?: XRSession, headYaw = 0) {
   const held = (a: string, b: string) => Number(keys.has(a) || keys.has(b))
   let turn = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft')
   let push = (pushTap ? 1 : held('KeyW', 'ArrowUp')) - held('KeyS', 'ArrowDown')
-  let trigger = false
+  let trigger: XRInputSource | undefined
+  let tracked = false
   let flip = keys.has('KeyJ'),
     grab = keys.has('KeyK'),
     spin = keys.has('KeyL'),
@@ -246,10 +287,14 @@ function controls(session?: XRSession, headYaw = 0) {
         spin ||= !!pad.buttons[4]?.pressed
         manual ||= !!pad.buttons[5]?.pressed
       }
-      if (pad.buttons[0]?.pressed) trigger = true
+      if (source === heldTrigger) tracked = true
+      if (pad.buttons[0]?.pressed) trigger = source
     }
-  if (session && !trigger && vrPressed) queued = true
-  vrPressed = trigger
+  if (heldTrigger && !trigger) {
+    if (tracked) queued = true
+    else run.rider.cancelJump()
+  }
+  heldTrigger = trigger
   return {
     turn,
     push,
@@ -261,7 +306,7 @@ function controls(session?: XRSession, headYaw = 0) {
     cruise: touchRide && !session,
     exitSlide: exitTap,
     jump: queued,
-    crouch: (!latePress && keys.has('Space')) || trigger,
+    crouch: (!latePress && keys.has('Space')) || !!trigger,
   }
 }
 function trickReadout() {
@@ -328,6 +373,16 @@ async function start() {
     render: { fov: 66.67, near: 0.05, far: 240 },
     features: { locomotion: false, spatialUI: false },
   })
+  if (import.meta.env.DEV && new URLSearchParams(location.search).has('lab')) {
+    const { mountLab } = await import('./ride-lab.ts')
+    lab = mountLab(
+      () => run,
+      (tape) => {
+        unlock()
+        restart(tape.timed, tape.start, tape.tricks)
+      },
+    )
+  }
   const { scene, camera, player, renderer } = world
   renderer.setPixelRatio(Math.min(1.6, devicePixelRatio))
   renderer.shadowMap.enabled = true
@@ -360,12 +415,17 @@ async function start() {
   }
   const eye = new T.Vector3(),
     facing = new T.Vector3()
+  let followed: Run['rider'] | undefined
   let follow = 0,
     high = 0,
     lastHud = -1
   class SkateSystem extends createSystem({}) {
     update(dt: number, time: number) {
-      inVR = renderer.xr.isPresenting
+      if (inVR !== renderer.xr.isPresenting) {
+        release()
+        followed = undefined
+        inVR = renderer.xr.isPresenting
+      }
       if (!menu.open) {
         elapsed += Math.min(dt, 0.1)
         if (inVR) camera.getWorldDirection(facing)
@@ -373,7 +433,8 @@ async function start() {
         const heldFlip = input.flip
         input.flip ||= flipTap
         while (elapsed >= step) {
-          run.tick(input)
+          if (lab) lab.tick(input)
+          else run.tick(input)
           pushTap = queued = input.jump = input.exitSlide = exitTap = flipTap = false
           input.flip = heldFlip
           elapsed -= step
@@ -381,7 +442,7 @@ async function start() {
         if (run.finished) {
           best = Math.max(best, run.score)
           try {
-            localStorage.setItem('pier-best', String(best))
+            localStorage.setItem(bestKey(), String(best))
           } catch {}
           pause()
         }
@@ -394,12 +455,21 @@ async function start() {
       rails(r)
       cables(run.cables)
       if (audio && r.rail && !scrape) scrape = grindSound(audio)
-      scrape?.(
-        r.rail && !(r.rail instanceof Cable) && !muted && !menu.open && !document.hidden
-          ? r.speed
-          : 0,
-      )
-      const blend = r.railBlend,
+      const scraping =
+        !lab?.frozen &&
+        r.rail &&
+        !(r.rail instanceof Cable) &&
+        !muted &&
+        !menu.open &&
+        !document.hidden
+      scrape?.(scraping ? r.speed : 0)
+      // Flow adds wheel roll and landing, boost and revert cues. The pier
+      // keeps its own grind sound.
+      const cues = run.cues.list.splice(0)
+      if (flow && !muted) for (const cue of cues) if (cue.kind !== 'catch') feel.cue(cue)
+      feel.update(r, flow && !muted && !menu.open && !document.hidden && !inVR, undefined, false)
+      lab?.frame(!!scrape && !!scraping && r.speed > 0)
+      const blend = lab?.classic ? r.settle(0.25) : r.railBlend,
         offset = r.railOffset
       avatar.pose(
         r.x + offset.x * (1 - blend),
@@ -434,11 +504,17 @@ async function start() {
           camera.fov = fov
           camera.updateProjectionMatrix()
         }
+        // A restart or recovery must not pan across the park. Keep a short
+        // follow spring on rail bends and absorb the initial yaw snap.
+        const tracking = run.started && followed === r
+        followed = r
+        const classic = lab?.originalCamera
+        const rate = !classic && (r.rail || r.air) ? 16 : 10
         const diff = r.yaw - follow
-        follow = run.started
-          ? follow + Math.atan2(Math.sin(diff), Math.cos(diff)) * (1 - Math.exp(-10 * dt))
+        follow = tracking
+          ? follow + Math.atan2(Math.sin(diff), Math.cos(diff)) * (1 - Math.exp(-rate * dt))
           : r.yaw
-        high = run.started ? high + (r.y - high) * (1 - Math.exp(-8 * dt)) : r.y
+        high = tracking ? high + (r.y - high) * (1 - Math.exp(-8 * dt)) : r.y
         const distance = (camera.aspect < 0.9 ? 5.1 : 4.4) + r.speed * 0.045
         const x = r.x - distance * Math.sin(follow),
           z = r.z + distance * Math.cos(follow)
@@ -457,7 +533,12 @@ async function start() {
           r.y + 1 + (y - r.y - 1) * arm,
           r.z + (z - r.z) * arm,
         )
-        camera.lookAt(r.x + dx * 3, high + 1.05, r.z + dz * 3)
+        const lead = classic ? 3 : 1.8
+        camera.lookAt(
+          r.x + dx * lead + Math.sin(follow) * (3 - lead),
+          high + 1.05,
+          r.z + dz * lead - Math.cos(follow) * (3 - lead),
+        )
         if (time - lastHud > 0.05) {
           readout()
           lastHud = time

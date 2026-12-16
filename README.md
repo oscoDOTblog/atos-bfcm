@@ -4,7 +4,48 @@ An original arcade skatepark for browser and experimental WebXR play. Built with
 
 ![A skater at the starting line on Sunset Pier](docs/sunset-pier.jpg)
 
-[Phase roadmap](docs/roadmap.md) · [Mechanics audit](docs/rail-feel.md) · [Physics and gameplay analysis](docs/BFCM-physics-and-gameplay.md) · [Tuning and test cases](docs/BFCM-tuning.json)
+[Phase roadmap](docs/roadmap.md) · [Skating changes and replay lab](docs/physics-v2.md) · [Mechanics audit](docs/rail-feel.md) · [Physics and gameplay analysis](docs/BFCM-physics-and-gameplay.md) · [Tuning and test cases](docs/BFCM-tuning.json)
+
+## Rail playground
+
+Open `/playground` on the same host, including a Vercel preview. For example, use `http://localhost:5173/playground` with the development server. This separate Three.js page uses the same board and fixed-step rider as Sunset Pier without loading IWSDK, multiplayer, scoring or the full park.
+
+1. Select **Defaults**, **Straight**, then **Run 100 ms test**. Both riders start 60 cm off the centerline at 8 m/s, jump and steer left for 12 simulation ticks. The original controller cancels the catch. Experimental catches at tick 53. The displayed time starts at tick zero. This is one controlled case.
+2. Choose **Current** or **Experimental** to inspect either rider during or after the same run. Choose **¼× slow** before replaying to see where their paths diverge. Try the test with other offsets or rail layouts. The button keeps your tuning.
+3. Press **R** to line up again. With **Flow mechanics** on, Experimental jumps as soon as you press **Space**. Let go quickly for a 0.8 m hop or keep holding for the full 1.27 m. Current and Experimental with Flow off keep tap to jump, or hold to charge and release to pop. Hold **W** to push, **S** to brake and **A/D** to steer. Try steering out during a jump or popping sideways off the rail. Touch controls support simultaneous steer and jump.
+4. Press **P** to pause or resume, **.** for one 120 Hz step and **C** for angled, chase or side view. The test freezes after one second. Restart and ride freely to follow the full transfer. **Back to pier** returns to the main game.
+
+Speed and offset restart both riders. Attraction and radius tune the experimental controller during manual riding. Adjust either before running the scripted test to compare a new setting. The cyan strip shows the assist search width. Board angle, speed, runout and clearance also affect eligibility. Zero attraction disables magnetic guidance while leaving direct deck contact possible. Yellow dots show an estimated jump assuming the current heading and target. The gold ring predicts a landing and a green flash confirms contact.
+
+### Flow lines · 3A.14–3A.15
+
+Five layouts test whether lines chain into each other. Each one works with **Ride line**, which jumps on, pops in every gold boost window and, on the circuit, takes the shortcut on alternate laps. Press any key to take over.
+
+| Layout | What to try |
+| --- | --- |
+| Parallel | Pop with A or D held to switch lanes. Pop straight to regrind the same rail. |
+| Staircase | Roll off the deck. Each rail end drops onto the next and the descent adds speed. |
+| Fork | Hold A, D or nothing before the node to take the left, right or straight branch. |
+| Spiral | Hold a grind through nearly two tightening turns. |
+| Flow circuit | Ride a 90 m loop of rails with no ground contact. Hold A at the first node for the shortcut. |
+
+The caption turns gold in the last 0.3 s before a rail end. Jump then for up to 1.5 m/s more speed, capped at 14 m/s. Rolling off an end without jumping is a low 0.2 m hop that reaches the next segment. With Flow on, a square stance grinds with less drag, catches keep at least 97% of approach speed, air steering is stronger and crooked landings lose half as much speed. The camera looks ahead along the rail or toward a targeted landing, widens with speed and dips briefly on hard landings. Turn **Flow mechanics** off to compare with the 3A.13 controller. The pier game does not use any of this yet.
+
+### Sandbox · 3A.16
+
+**Sandbox** is a small connected park with no objectives. Full-width 2 m quarter pipes close both ends of the plaza. In between are a funbox in the start lane, a 1.2 m platform with a ramp and a hubba rail down its side, a 1.6 m bowl with a curved rail around it, a pyramid, a flat bar and six ledges with grindable inner edges.
+
+With Flow on, the rider follows terrain the way a board does. Gravity across your heading turns you toward the fall line, so a carve up a quarter pipe or bowl wall comes back down by itself. If you run out of speed facing uphill, you revert and roll back down fakie. Ledge and platform sides block you like walls, so you need an ollie to get on top. Flow off keeps the old behavior, which stalls on a slope.
+
+### Game feel · 3A.17
+
+Steel rails throw orange sparks and ledges throw a few grey ones. Above 9 m/s, two faint trails follow the wheels. A landing after at least 0.3 s in the air, with no twist to correct and a soft impact, counts as clean: a green ring pulses and the caption counts it. A hard landing pulses white. Every sound is synthesized: wheel roll pitched by speed, steel and concrete grinds, a catch click, a landing thump, a boost chime and a revert tap. Sound starts on your first key or tap. Turn it off under **Overlays**.
+
+See [playground tests](tests/playground.test.mjs), [flow tests](tests/flow.test.mjs), [sandbox tests](tests/sandbox.test.mjs), [feel tests](tests/feel.test.mjs) and [the rollout plan](docs/roadmap.md).
+
+## Flow rider on the pier · 3A.18
+
+Open **Pause → Flow rider** or add `?flow` to the URL to skate Sunset Pier with the playground's Flow rider. The choice is remembered in this browser. Flow brings press-to-jump, fall-line carving and reverts on the banks and bowls, grind boosts, softer landings, and wheel, landing and boost sounds. The mode label shows **· FLOW**. Score attack keeps a separate timed best for Flow runs, so classic bests stay comparable. Holding Ride takes the same rail lines from every practice start in both modes.
 
 ## Play
 
@@ -15,7 +56,9 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite. Hold W to take the first boost straight over the orange bank. Steer toward a yellow rail, hold Jump to crouch, then release in line with it. A tap pops about 0.8 m on flat ground. A half-second hold reaches about 1.27 m. Watch the pop percentage as you charge. Collect 15 sun chips to refresh the course and earn a set bonus.
+Open the local URL printed by Vite. For a repeatable rail test, append `?lab` and select **S-turn**. Use **Replay** to compare board timing and camera settings.
+
+Hold W to take the first boost straight over the orange bank. Steer toward a yellow rail, hold Jump to crouch, then release in line with it. A tap pops about 0.8 m on flat ground. A half-second hold reaches about 1.27 m. Watch the pop percentage as you charge. Collect 15 sun chips to refresh the course and earn a set bonus.
 
 | Action | Keyboard | Touch |
 | --- | --- | --- |

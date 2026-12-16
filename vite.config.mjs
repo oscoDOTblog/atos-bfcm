@@ -1,5 +1,6 @@
 import moves from './src/peer-moves.json' with { type: 'json' }
 import { WebSocketServer } from 'ws'
+import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 
 // Optional ephemeral presence for a shared demo. No score authority or persistence.
@@ -53,7 +54,32 @@ function attach({ httpServer }) {
     })
   })
 }
+// Match the public route even when the browser omits the trailing slash.
+function playgroundRoute({ middlewares }) {
+  middlewares.use((req, _res, next) => {
+    if (req.url) req.url = req.url.replace(/^\/playground\/?(?=\?|$)/, '/playground/index.html')
+    next()
+  })
+}
 export default {
-  define: { __SHARED__: JSON.stringify(process.env.PIER_SHARED === '1') },
-  plugins: [{ name: 'pier', configureServer: attach, configurePreviewServer: attach }],
+  build: {
+    rollupOptions: {
+      input: { pier: 'index.html', playground: 'playground/index.html' },
+    },
+  },
+  define: {
+    __SHARED__: JSON.stringify(process.env.PIER_SHARED === '1'),
+    __RIDE_BUILD__: JSON.stringify(
+      spawnSync('git', ['describe', '--always', '--dirty'], { encoding: 'utf8' }).stdout?.trim() ||
+        'local',
+    ),
+  },
+  plugins: [
+    { name: 'pier', configureServer: attach, configurePreviewServer: attach },
+    {
+      name: 'playground',
+      configureServer: playgroundRoute,
+      configurePreviewServer: playgroundRoute,
+    },
+  ],
 }

@@ -72,12 +72,28 @@ export class Cable {
     const limit = 2 * Math.PI * Math.sqrt(Math.max(0, 0.64 ** 2 - this.offset ** 2))
     this.velocity = clamp(this.velocity + 8 * t * (1 - t) * impulse, -limit, limit)
   }
-  advance(dt: number) {
+  // Only the final approach to a moving cable needs a prediction. Advance
+  // a private copy so the live oscillator, anchors and cached path stay intact.
+  forecast(seconds: number, dt: number) {
+    if (!(dt > 0) || !Number.isFinite(seconds / dt)) throw new RangeError('Invalid cable forecast')
+    if (!this.velocity && !this.offset) return this
+    const next = new Cable(this.a, this.b, this.sag, this.pace)
+    next.velocity = this.velocity
+    next.offset = this.offset
+    for (let i = 0; i < Math.ceil(seconds / dt - 1e-9); i++) next.integrate(dt)
+    next.reshape()
+    return next
+  }
+  private integrate(dt: number) {
     if (!this.velocity && !this.offset) return
     const omega = 2 * Math.PI
     this.velocity -= (omega * omega * this.offset + 0.1 * omega * this.velocity) * dt
     this.offset = clamp(this.offset + this.velocity * dt, -0.64, 0.64)
     if (Math.abs(this.velocity) + Math.abs(this.offset) < 1e-5) this.velocity = this.offset = 0
+  }
+  advance(dt: number) {
+    if (!this.velocity && !this.offset) return
+    this.integrate(dt)
     this.reshape()
   }
 }
@@ -200,6 +216,12 @@ function clearRunout(track: Course, rail: Rail, distance: number, sign: number, 
   return true
 }
 
+// At a junction, prefer the line that preserves travel. Measure lateral
+// drift over the next 25 cm. Never expand the capture radius.
+function turnCost(alignment: number) {
+  return 0.25 * Math.sqrt(Math.max(0, 1 - alignment * alignment))
+}
+
 // Intersect the ballistic arc with the rail's changing elevation. Correct only
 // perpendicular velocity, so the projected crossing time stays the same.
 export function planRail(
@@ -214,6 +236,8 @@ export function planRail(
   lift = false,
   spin = 0,
   spinRate = 0,
+  forecast?: Cable,
+  reach = 1,
 ) {
   const { x, y, z } = origin
   const speed = Math.hypot(vx, vz)
@@ -222,7 +246,8 @@ export function planRail(
   let cost = Infinity
   for (const rail of track.rails) {
     if (rail === ignored || (target && rail !== target)) continue
-    const path = pathOf(rail)
+    const geometry = rail === target && forecast ? forecast : rail
+    const path = pathOf(geometry)
     for (const s of path.segments) {
       const along = vx * s.ux + vz * s.uz
       if (Math.abs(along) < 0.01) continue
@@ -256,8 +281,8 @@ export function planRail(
         ((vx * s.uz - vz * s.ux) * Math.cos(rotation) - along * Math.sin(rotation)) / speed
       const correction = Math.hypot(change, Math.max(0, launch - vy - Math.max(0, rise)))
       const gap = boardMiss(miss, across)
-      const rank = gap + Math.abs(miss) * 0.01 + time * 0.001
-      if (gap > 1 || correction > 5 || rank >= cost) continue
+      const rank = gap + turnCost(along / speed) + Math.abs(miss) * 0.01 + time * 0.001
+      if (gap > reach || correction > 5 || rank >= cost) continue
       const ax = vx + change * s.uz,
         az = vz - change * s.ux
       if (
@@ -265,7 +290,7 @@ export function planRail(
         predict(track, x, y, z, ax, launch, az, time)
       )
         continue
-      if (!clearRunout(track, rail, distance, sign)) continue
+      if (!clearRunout(track, geometry, distance, sign)) continue
       best = { rail, sign, distance, time, vx: ax, vz: az, vy: launch }
       cost = rank
     }
@@ -318,12 +343,13 @@ export function findContact(
       const tangent = dx * s.ux + dz * s.uz
       const sign = tangent < 0 ? -1 : 1
       const distance = s.start + (u / s.span) * s.length
-      const rank = Math.hypot(side, vertical)
+      const separation = Math.hypot(side, vertical)
+      const rank = separation + turnCost(tangent)
       if (rank >= nearest) continue
       if (riding) {
         if (Math.abs(tangent) < Math.cos((35 * Math.PI) / 180)) continue
         if (coping) {
-          if (rank > 0.3 || Math.abs(tangent) * r.speed < 4.5 || Math.abs(s.grade) > 0.5774)
+          if (separation > 0.3 || Math.abs(tangent) * r.speed < 4.5 || Math.abs(s.grade) > 0.5774)
             continue
         } else if (
           side > 0.2 ||
