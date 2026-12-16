@@ -76,8 +76,12 @@
           <button id="demo">
             <svg viewBox="0 0 24 24"><path d="M2 12h4l3-8 5 16 3-8h5" /></svg>Run 100 ms test
           </button>
+          <button id="line">
+            <svg viewBox="0 0 24 24"><path d="M4 18c4-12 12-12 16 0M4 18h3m10 0h3" /></svg>Ride line
+          </button>
           <p id="summary">
-            One jump, then 100 ms of left steering. Both controllers get the same inputs.
+            The test is one jump, then 100 ms of left steering. Ride line jumps on, pops in every
+            gold boost window and takes the circuit shortcut on alternate laps.
           </p>
           <div id="results" hidden aria-live="polite">
             <span>Current<strong id="initial"></strong></span
@@ -98,6 +102,30 @@
             </button>
             <button aria-pressed="false">
               <svg viewBox="0 0 32 18"><path d="M2 6h10m8 2h10M5 6v8m22-6v6" /></svg>Transfer
+            </button>
+            <button aria-pressed="false">
+              <svg viewBox="0 0 32 18"><path d="M3 3h26M3 9h26M3 15h26" /></svg>Parallel
+            </button>
+            <button aria-pressed="false">
+              <svg viewBox="0 0 32 18"><path d="M2 3h8M12 8h8M22 13h8" /></svg>Staircase
+            </button>
+            <button aria-pressed="false">
+              <svg viewBox="0 0 32 18"><path d="M2 9h10m0 0 17-6M12 9h17M12 9l17 6" /></svg>Fork
+            </button>
+            <button aria-pressed="false">
+              <svg viewBox="0 0 32 18"
+                ><path d="M16 9a2 2 0 1 0 2 2 4 4 0 0 0-4-4 6 6 0 0 0-6 6M22 11a6 6 0 0 0-6-8"
+              /></svg>Spiral
+            </button>
+            <button aria-pressed="false">
+              <svg viewBox="0 0 32 18"
+                ><path d="M9 2h14a7 7 0 0 1 0 14H9A7 7 0 0 1 9 2m7 0v14" /></svg
+              >Flow circuit
+            </button>
+            <button aria-pressed="false">
+              <svg viewBox="0 0 32 18"
+                ><path d="M2 3q4 0 5 12h18q1-12 5-12M11 15l3-4h4l3 4" /></svg
+              >Sandbox
             </button>
           </div>
         </section>
@@ -121,12 +149,19 @@
               ><input id="radius" type="range" min=".25" max="2" step=".05"
             /></label>
           </div>
-          <p id="tuneHint">Attraction and radius affect Experimental only.</p>
+          <label id="flowToggle"
+            >Flow mechanics<input type="checkbox" id="flow" checked
+          /></label>
+          <p id="tuneHint">
+            These settings affect Experimental only. Flow adds branches, grind boosts, press-to-jump
+            and the newer air and landing feel.
+          </p>
         </section>
         <section id="view">
           <h2>Overlays</h2>
           <label><i></i>Jump path &amp; landing<input type="checkbox" id="arc" checked /></label>
           <label><i></i>Assist zone<input type="checkbox" id="zone" checked /></label>
+          <label id="soundToggle">Sound<input type="checkbox" id="sound" checked /></label>
         </section>
       </aside>
     </main>

@@ -62,7 +62,12 @@ type Award = (move: BoxMove | Move | 'Wallplant' | 'Spine transfer', value: numb
 
 // Omitted in the pier game. The playground supplies independent controls
 // for the reach of the planner and the fraction of steering it applies.
-export type RailAssist = { radius: number; strength: number }
+// flow turns on the 3A.14–3A.15 candidates: rail branches, grind boosts,
+// press-to-jump with variable height, stronger air steering and softer landings.
+export type RailAssist = { radius: number; strength: number; flow?: boolean }
+// Seconds before a rail end where a pop earns a grind boost.
+export const boostWindow = 0.3
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
 export class Rider {
   assist?: RailAssist
@@ -139,6 +144,20 @@ export class Rider {
   private carve = 0
   private pushes = new PushCycle()
   private cruise = new Cruise()
+  // Flow candidates. boosts counts timed pops off a rail end and reverts
+  // counts stalls on a transition that rolled back down.
+  boosts = 0
+  reverts = 0
+  private endTime = Infinity
+  private quick = false
+  private wasCrouch = false
+  private get flow() {
+    return !!this.assist?.flow
+  }
+  // True while a pop would earn a grind boost.
+  get boosting() {
+    return !!this.rail && this.endTime <= boostWindow
+  }
 
   constructor(track: Course, x: number, z: number, spawnHeight = track.height(x, z)) {
     this.x = x
@@ -186,7 +205,7 @@ export class Rider {
     copy.speed = this.speed
     copy.yaw = this.yaw
     copy.assist = this.assist
-    copy.bufferedHold = this.held
+    copy.bufferedHold = this.flow ? chargeTime : this.held
     copy.pop(track)
     return copy
   }
@@ -238,7 +257,7 @@ export class Rider {
   // A steering correction can turn off guidance without suppressing deck contact.
   private followFlight(track: Course, turn: number, assist: RailAssist) {
     this.locked = false
-    this.yaw += this.lean * 1.15 * step
+    this.yaw += this.lean * (assist.flow ? 2 : 1.15) * step
     const previous = this.approach
     this.approach = undefined
     if (!assist.strength || this.planted || this.box || this.spine) return
@@ -576,6 +595,11 @@ export class Rider {
     const startY = this.y
     for (let i = 0; i < slices; i++) {
       const ground = floorAt(track, this.x + dx * stride, this.z + dz * stride, this.y + 0.15)
+      // Flow treats a sudden rise in the height field as a wall, not a step.
+      if (this.flow && !this.rail && ground - this.y > 0.25) {
+        this.bump(track, this.x + dx * stride, this.z + dz * stride)
+        break
+      }
       const drop = riding && this.y - ground > 0.15
       const dy = riding && !drop ? ground - this.y : vertical / slices
       if (!this.displace(track, dx * stride, dy, dz * stride)) break
@@ -617,6 +641,56 @@ export class Rider {
       this.z = clamp(this.z, track.minZ ?? -track.halfLength, track.halfLength)
       this.yaw = Math.atan2(side ? -dx : dx, end ? dz : -dz)
       this.speed *= 0.88
+    }
+  }
+
+  // Reflect off a ledge or platform side, using the height-field gradient
+  // across the step as the wall normal.
+  private bump(track: Course, x: number, z: number) {
+    const e = 0.3
+    const gx = track.height(x + e, z) - track.height(x - e, z)
+    const gz = track.height(x, z + e) - track.height(x, z - e)
+    const length = Math.hypot(gx, gz)
+    const dx = Math.sin(this.yaw),
+      dz = -Math.cos(this.yaw)
+    const nx = length ? -gx / length : -dx,
+      nz = length ? -gz / length : -dz
+    const vx = dx * this.speed,
+      vz = dz * this.speed
+    const into = vx * nx + vz * nz
+    if (into >= 0) return
+    const rx = vx - 2 * into * nx,
+      rz = vz - 2 * into * nz
+    this.speed = Math.hypot(rx, rz) * 0.7
+    if (this.speed > 0.01) this.yaw = Math.atan2(rx, -rz)
+    this.approach = undefined
+    this.predictionAge = Infinity
+  }
+
+  // Flow: gravity across the heading turns the board toward the fall line,
+  // so a carve up a bank comes back down. A stall facing uphill reverts.
+  private fallLine(track: Course) {
+    const e = 0.1,
+      ceiling = this.y + 0.3
+    const center = floorAt(track, this.x, this.z, ceiling)
+    const sample = (x: number, z: number) => {
+      const h = floorAt(track, this.x + x, this.z + z, ceiling)
+      return Math.abs(h - center) > 0.25 ? center : h
+    }
+    const gx = (sample(e, 0) - sample(-e, 0)) / (2 * e)
+    const gz = (sample(0, e) - sample(0, -e)) / (2 * e)
+    const slope = Math.hypot(gx, gz)
+    if (slope < 0.05) return
+    const s = Math.sin(this.yaw),
+      c = Math.cos(this.yaw)
+    const uphill = gx * s - gz * c
+    const across = -(gx * c + gz * s)
+    const pull = (slopeGravity * across) / Math.sqrt(1 + slope * slope)
+    this.yaw += clamp(pull / Math.max(this.speed, 1.5), -4, 4) * step
+    if (this.speed < 0.4 && uphill > 0.12) {
+      this.yaw += Math.PI
+      this.speed = 0.4
+      this.reverts++
     }
   }
 
@@ -692,6 +766,12 @@ export class Rider {
         : undefined
     const stall = !this.buffered
     const side = Math.abs(turn) > 0.3 ? Math.sign(turn) : inward
+    // A pop in the last moments of a rail carries extra speed into the next line.
+    if (this.flow && !stall && this.endTime <= boostWindow) {
+      this.speed = Math.max(this.speed, Math.min(14, this.speed + 1.5))
+      this.boosts++
+    }
+    this.endTime = Infinity
     this.clearRim()
     if (!stall && !side) {
       this.hop = {
@@ -789,7 +869,21 @@ export class Rider {
       land('Boardslide', 50)
       this.slideTime -= 0.25
     }
-    if (this.sign > 0 ? this.distance >= path.length - 1e-8 : this.distance <= 1e-8) {
+    const remaining = this.sign > 0 ? path.length - this.distance : this.distance
+    this.endTime = Infinity
+    if (this.flow && remaining <= boostWindow * this.speed + 1e-8) {
+      const next = this.branch(track, rail, turn)
+      if (next) {
+        if (remaining <= 1e-8) {
+          this.rail = next.rail
+          this.distance = next.distance
+          this.sign = next.sign
+          this.catchKind = 'roll'
+          return
+        }
+      } else this.endTime = remaining / Math.max(0.1, this.speed)
+    }
+    if (remaining <= 1e-8) {
       this.clearRim()
       this.ignoredRail = rail
       this.rail = null
@@ -798,8 +892,40 @@ export class Rider {
         this.chargeSpent = this.held > 0
         this.held = 0
         this.pop(track)
-      } else this.launch(track, rail instanceof Cable ? popSpeed(0, true) * 0.5 : 4, true)
+      } else
+        this.launch(
+          track,
+          rail instanceof Cable ? popSpeed(0, true) * 0.5 : this.flow ? 3 : 4,
+          true,
+        )
     }
+  }
+
+  // A rail that starts where this one ends continues the grind. At a fork,
+  // neutral input takes the straightest branch and steering picks a side.
+  private branch(track: Course, rail: Rail, turn: number) {
+    const end = atDistance(rail, this.sign > 0 ? pathOf(rail).length : 0, this.sign)
+    let best: { rail: Rail; distance: number; sign: number } | undefined,
+      score = -Infinity
+    for (const next of track.rails) {
+      if (next === rail || next instanceof Cable) continue
+      const length = pathOf(next).length
+      for (const sign of [1, -1]) {
+        const distance = sign > 0 ? 0 : length
+        const p = atDistance(next, distance, sign)
+        if (Math.hypot(p.x - end.x, p.y - end.y, p.z - end.z) > 0.2) continue
+        if (Math.cos(p.yaw - end.yaw) < 0.7) continue
+        const bend = wrap(
+          atDistance(next, clamp(distance + sign * 2.5, 0, length), sign).yaw - end.yaw,
+        )
+        const value = -Math.abs(bend) + 2 * clamp(turn, -1, 1) * bend
+        if (value > score) {
+          score = value
+          best = { rail: next, distance, sign }
+        }
+      }
+    }
+    return best
   }
 
   private latch(hit: RailContact) {
@@ -839,7 +965,14 @@ export class Rider {
       z: this.z - p.z,
       yaw: Math.atan2(Math.sin(yaw), Math.cos(yaw)),
     }
-    this.speed = entrySpeed(this, p, this.riseSpeed, this.hop?.rail === rail ? this.hop : undefined)
+    const entry = entrySpeed(
+      this,
+      p,
+      this.riseSpeed,
+      this.hop?.rail === rail ? this.hop : undefined,
+    )
+    // Flow keeps nearly all approach speed through a catch.
+    this.speed = this.flow ? Math.max(entry, this.speed * 0.97) : entry
     this.x = p.x
     this.y = p.y
     this.z = p.z
@@ -954,6 +1087,21 @@ export class Rider {
     }
     this.recentRail = this.rail ? 0.5 : Math.max(0, this.recentRail - step)
     this.buffered = Math.max(0, this.buffered - step)
+    const pressed = !!input.crouch && !this.wasCrouch
+    this.wasCrouch = !!input.crouch
+    if (!this.rail) this.endTime = Infinity
+    // Flow takes off on the press at full height. Letting go while still
+    // rising trims the jump, so a quick tap gives the familiar low pop.
+    if (this.flow && pressed && !this.chargeSpent && !this.box) {
+      this.bufferedHold = chargeTime
+      this.buffered = 0.3
+      this.chargeSpent = true
+      this.quick = !this.air
+    }
+    if (this.quick && this.air && !input.crouch) {
+      this.quick = false
+      if (this.vy > 0 && !this.rail) this.vy *= 0.79
+    }
     if (input.jump && !this.chargeSpent) {
       this.bufferedHold = this.held
       this.buffered = 0.3
@@ -994,6 +1142,7 @@ export class Rider {
         Math.abs(steer) *
         carveRate(this.speed, this.carve, this.crouch) *
         step
+      if (this.flow) this.fallLine(track)
       pitch = this.ride(track, input)
     }
 
@@ -1076,7 +1225,8 @@ export class Rider {
         const error = this.boardSpin - Math.PI * Math.round(this.boardSpin / Math.PI)
         if (this.speed > 1 && Math.abs(error) > Math.PI / 60) {
           this.landingTwist = error
-          this.speed *= 1 - (this.air >= 0.2 ? 0.15 : 0.3) * Math.sin(error) ** 2
+          const penalty = (this.air >= 0.2 ? 0.15 : 0.3) * (this.flow ? 0.5 : 1)
+          this.speed *= 1 - penalty * Math.sin(error) ** 2
         }
         this.y = ground
         this.touchdown = this.air >= 0.1 ? 0.3 : 0
@@ -1087,6 +1237,7 @@ export class Rider {
       this.locked = false
       if (this.rail) this.ignoredRail = null
       this.grace = this.air = this.vy = 0
+      this.quick = false
       this.move = null
     }
   }

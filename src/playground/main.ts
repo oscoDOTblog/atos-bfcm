@@ -1,6 +1,9 @@
 import { step } from '../skate.ts'
-import { Trial, course, layouts, correction, defaults, type Setup } from './simulation.ts'
+import { Trial, course, layouts, correction, defaults } from './simulation.ts'
+
+type Tuning = 'speed' | 'offset' | 'strength' | 'radius'
 import { view } from './view.ts'
+import { sounds } from './feel.ts'
 
 const el = (id: string) => document.getElementById(id)!
 const input = (id: string) => el(id) as HTMLInputElement
@@ -8,6 +11,8 @@ const buttons = (id: string) => Array.from(el(id).querySelectorAll('button'))
 const models = buttons('models'),
   tracks = buttons('layouts')
 const render = view(el('scene'))
+const audio = sounds()
+let landed = -Infinity
 const setup = { ...defaults }
 let track = course(layouts[0]),
   mode = 1,
@@ -15,6 +20,7 @@ let track = course(layouts[0]),
 let runs: Trial[],
   active = false,
   demo = false,
+  auto = false,
   completed = false,
   jump = false
 let elapsed = 0,
@@ -22,7 +28,7 @@ let elapsed = 0,
   refresh = true,
   snap = true
 const held = new Set<string>()
-const params: [string, keyof Setup, (v: number) => string][] = [
+const params: [string, Tuning, (v: number) => string][] = [
   ['pace', 'speed', (v) => v.toFixed(1) + ' m/s'],
   ['offset', 'offset', (v) => v.toFixed(2) + ' m'],
   ['strength', 'strength', (v) => Math.round(v * 100) + '%'],
@@ -37,6 +43,8 @@ function sliders() {
       (100 * (setup[key] - Number(slider.min))) / (Number(slider.max) - Number(slider.min)) + '%',
     )
     slider.disabled = mode === 0 && (key === 'strength' || key === 'radius')
+    input('flow').disabled = mode === 0
+    input('flow').checked = !!setup.flow
     slider.labels![0].querySelector('output')!.textContent = format(setup[key])
   }
 }
@@ -44,7 +52,7 @@ function clear() {
   jump = false
   held.clear()
   document.querySelectorAll('#touch .active').forEach((b) => b.classList.remove('active'))
-  if (!demo) for (const trial of runs) trial.rider.cancelJump()
+  if (!demo && !auto) for (const trial of runs) trial.rider.cancelJump()
 }
 function play(on: boolean) {
   active = on
@@ -55,12 +63,13 @@ function play(on: boolean) {
   el('playIcon').setAttribute('d', on ? 'M5 4h5v16H5zM14 4h5v16h-5z' : 'M6 3v18l14-9Z')
   refresh = true
 }
-function reset(test = false) {
+function reset(test = false, line = false) {
   runs = [new Trial(track, setup, false), new Trial(track, setup, true)]
   demo = test
+  auto = line
   completed = false
   clear()
-  play(test)
+  play(test || line)
   refresh = snap = true
 }
 function advance() {
@@ -73,12 +82,11 @@ function advance() {
         crouch: held.has('Space'),
         jump,
       }
-  for (const trial of runs) trial.advance(controls)
+  // Ride line drives each rider from its own state.
+  for (const trial of runs) trial.advance(auto ? trial.line() : controls)
   jump = false
-  if (
-    (demo && tick + 1 >= 120) ||
-    runs.some((t) => Math.abs(t.rider.z) > 29 || Math.abs(t.rider.x) > 20)
-  ) {
+  const out = (t: Trial) => Math.abs(t.rider.z) > 29 || Math.abs(t.rider.x) > 20
+  if ((demo && tick + 1 >= 120) || (!track.endless && runs.some(out))) {
     completed = true
     play(false)
   }
@@ -86,12 +94,12 @@ function advance() {
 }
 function toggle() {
   if (completed) {
-    reset(demo)
+    reset(demo, auto)
     play(true)
   } else play(!active)
 }
 function next() {
-  if (completed) reset(demo)
+  if (completed) reset(demo, auto)
   play(false)
   advance()
 }
@@ -126,16 +134,24 @@ el('reset').onclick = () => {
   reset()
 }
 el('demo').onclick = () => reset(true)
+el('line').onclick = () => reset(false, true)
+input('flow').onchange = () => {
+  setup.flow = input('flow').checked
+  reset()
+}
 el('camera').onclick = camera
 el('play').onclick = toggle
 el('restart').onclick = () => reset()
 el('frame').onclick = next
 for (const id of ['zone', 'arc']) input(id).onchange = () => (refresh = true)
+input('sound').onchange = () => (audio.enabled = input('sound').checked)
+for (const type of ['keydown', 'pointerdown'])
+  document.addEventListener(type, () => audio.unlock(), { capture: true })
 window.addEventListener('resize', () => (refresh = true))
 new ResizeObserver(() => (refresh = true)).observe(el('scene'))
 
 function down(key: string) {
-  if (demo || completed) reset()
+  if (demo || auto || completed) reset()
   if (!active) play(true)
   held.add(key)
 }
@@ -191,7 +207,22 @@ document.addEventListener('visibilitychange', () => {
 function draw(dt: number) {
   const t = runs[mode],
     r = t.rider
-  render(track, r, viewpoint, input('arc').checked, input('zone').checked, dt, snap)
+  const cues = t.cues.splice(0)
+  if (cues.some((c) => c.kind === 'land' && c.clean)) landed = performance.now()
+  for (const other of runs) other.cues.length = 0
+  for (const cue of cues) audio.cue(cue)
+  const rate = Number((el('rate') as HTMLSelectElement).value)
+  render(
+    track,
+    r,
+    viewpoint,
+    input('arc').checked,
+    input('zone').checked,
+    dt,
+    snap,
+    cues,
+    active ? dt * rate : 0,
+  )
   snap = false
   el('state').textContent = t.state
   el('speed').textContent = r.speed.toFixed(1)
@@ -205,15 +236,24 @@ function draw(dt: number) {
       output.classList.toggle('caught', trial.firstCatch !== undefined)
     })
   let message = ''
+  const count = r.boosts + (r.boosts === 1 ? ' boost' : ' boosts')
+  const laps = track.loop ? ' · Lap ' + (t.laps + 1) + ' · ' + count : ''
   if (completed) message = demo ? 'Switch controllers to compare' : 'End of lane · Restart to ride'
-  else if (!t.tick) message = 'Tap Jump or Space to launch'
+  else if (!t.tick) message = (r.assist?.flow ? 'Press' : 'Tap') + ' Jump or Space to launch'
   else if (!active) message = 'Paused · Step one tick or resume'
   else if (demo) message = '100 ms steering test'
+  else if (r.boosting) message = 'Jump now for a boost' + laps
+  else if (auto)
+    message =
+      'Ride line' +
+      (laps || (track.terrain ? ' · ' + r.reverts + (r.reverts === 1 ? ' revert' : ' reverts') : ' · ' + count))
   else if (r.declinedRail) message = 'Steering cancelled the catch'
   else if (r.charge > 0) message = 'Release to jump · ' + Math.round(r.charge * 100) + '%'
-  else if (r.rail) message = 'On rail · Jump to pop off'
+  else if (r.rail) message = 'On rail · Jump to pop off' + laps
+  else if (!r.air && t.clean && performance.now() - landed < 700) message = 'Clean landing · ' + t.clean
   else if (r.railTarget) message = 'Rail ' + (track.rails.indexOf(r.railTarget.rail) + 1) + ' targeted'
   el('caption').textContent = message
+  el('caption').classList.toggle('boost', r.boosting && active)
   el('caption').hidden = !message
 }
 function loop(now: number) {
@@ -230,6 +270,7 @@ function loop(now: number) {
     refresh = false
     draw(dt)
   }
+  audio.update(runs[mode].rider, active && !document.hidden, (rail) => track.concrete.has(rail))
   requestAnimationFrame(loop)
 }
 reset()

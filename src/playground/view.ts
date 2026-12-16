@@ -3,14 +3,17 @@ import { batch, box, pole } from '../art.ts'
 import { skater } from '../avatar.ts'
 import { gravity } from '../motion.ts'
 import { atDistance, pathOf } from '../rails.ts'
-import type { Rider, Course } from '../skate.ts'
+import type { Rider } from '../skate.ts'
+import type { Cue, Track } from './simulation.ts'
+import { effects } from './feel.ts'
 
 const up = new T.Vector3(0, 1, 0)
 type Point = { x: number; y: number; z: number }
 const point = (p: Point) => new T.Vector3(p.x, p.y, p.z)
 
 function plaza(scene: T.Scene) {
-  const city = new T.Group()
+  const city = new T.Group(),
+    outer = new T.Group()
   let seed = 17
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   for (let i = 0; i < 95; i++) {
@@ -57,9 +60,11 @@ function plaza(scene: T.Scene) {
     box(city, 0x6878af, sign * 10, 0.008, 0, 0.15, 0.01, 61)
     for (let i = -2; i <= 2; i++) {
       const z = i * 11
-      box(city, 0x7883a6, sign * 15, 0.18, z, 3, 0.36, 7)
-      box(city, 0xe9e6f0, sign * 15, 0.39, z, 3.1, 0.08, 7.1)
-      box(city, 0xff6843, sign * 13.47, 0.29, z, 0.04, 0.1, 7)
+      // The sandbox's quarter pipes cover the end benches.
+      const group = Math.abs(i) === 2 ? outer : city
+      box(group, 0x7883a6, sign * 15, 0.18, z, 3, 0.36, 7)
+      box(group, 0xe9e6f0, sign * 15, 0.39, z, 3.1, 0.08, 7.1)
+      box(group, 0xff6843, sign * 13.47, 0.29, z, 0.04, 0.1, 7)
     }
   }
   for (let i = 0; i < 3; i++)
@@ -78,7 +83,9 @@ function plaza(scene: T.Scene) {
   grid.material.opacity = 0.45
   const scenery = batch(city)
   scenery.children[0].castShadow = false
-  scene.add(ground, grid, scenery)
+  const benches = batch(outer)
+  benches.children[0].castShadow = false
+  scene.add(ground, grid, scenery, benches)
 
   const sky = new T.Mesh(
     new T.SphereGeometry(132, 40, 22),
@@ -99,10 +106,56 @@ function plaza(scene: T.Scene) {
     }),
   )
   scene.add(sky)
-  return sky
+  return { sky, ground, grid, benches }
 }
 
-function geometry(track: Course) {
+// Sample the height field on a 0.2 m grid. Shade flats, slopes and
+// raised tops differently so transitions read at a glance.
+function terrain(track: Track) {
+  const geometry = new T.PlaneGeometry(48, 64, 240, 320)
+  geometry.rotateX(-Math.PI / 2)
+  const pos = geometry.attributes.position
+  const colors = new Float32Array(pos.count * 3)
+  const color = new T.Color()
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      z = pos.getZ(i)
+    const h = track.height(x, z)
+    pos.setY(i, h)
+    const e = 0.2
+    const slope =
+      Math.hypot(
+        track.height(x + e, z) - track.height(x - e, z),
+        track.height(x, z + e) - track.height(x, z - e),
+      ) /
+      (2 * e)
+    color.setHex(
+      slope > 1.4
+        ? 0x6d7fc2
+        : slope > 0.12
+          ? h < -0.02
+            ? 0x93a8e3
+            : 0x9aa9dd
+          : h > 0.3
+            ? 0xe4e1ea
+            : h < -0.02
+              ? 0xb3c3ee
+              : 0xc3c6d0,
+    )
+    color.toArray(colors, i * 3)
+  }
+  geometry.setAttribute('color', new T.BufferAttribute(colors, 3))
+  geometry.computeVertexNormals()
+  const mesh = new T.Mesh(
+    geometry,
+    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
+  )
+  // Receiving only. Self-shadowing a 0.2 m grid causes acne on flat tops.
+  mesh.receiveShadow = true
+  return mesh
+}
+
+function geometry(track: Track) {
   const frame = new T.Group(),
     guide = new T.Group()
   const tint = new T.MeshBasicMaterial({
@@ -113,6 +166,11 @@ function geometry(track: Course) {
     side: T.DoubleSide,
   })
   const border = new T.LineDashedMaterial({ color: 0x007d97, dashSize: 0.22, gapSize: 0.12 })
+  for (const d of track.decks) {
+    box(frame, 0x8d93b3, d.x, d.height / 2, d.z, d.width, d.height, d.depth)
+    box(frame, 0xe9e6f0, d.x, d.height - 0.02, d.z, d.width + 0.04, 0.04, d.depth + 0.04)
+    box(frame, 0xff6843, d.x, d.height - 0.06, d.z - d.depth / 2 - 0.02, d.width, 0.08, 0.02)
+  }
   for (const rail of track.rails) {
     const { segments, length } = pathOf(rail)
     const ends = [segments[0].a, ...segments.map((s) => s.b)]
@@ -153,7 +211,9 @@ function geometry(track: Course) {
         ),
     )
     const normals = ends.map((p, i) => {
-      const delta = point(ends[Math.min(i + 1, ends.length - 1)]).sub(point(ends[Math.max(i - 1, 0)]))
+      const delta = point(ends[Math.min(i + 1, ends.length - 1)]).sub(
+        point(ends[Math.max(i - 1, 0)]),
+      )
       delta.y = 0
       if (i > 0) indices.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i, 2 * i - 1, 2 * i + 1)
       vertices.push(p.x, p.y, p.z, p.x, p.y, p.z)
@@ -188,14 +248,15 @@ function geometry(track: Course) {
 
 // Preview the release at the current speed and charge, then sample the
 // ballistic path to the predicted rail crossing or the flat deck.
-function trajectory(r: Rider, track: Course) {
+function trajectory(r: Rider, track: Track) {
   let origin = r
   if (!r.air) {
     origin = r.previewPop(track)
   }
   const plan = origin.railTarget
   const t =
-    plan?.time ?? (origin.vy + Math.sqrt(Math.max(0, origin.vy ** 2 + 2 * gravity * origin.y))) / gravity
+    plan?.time ??
+    (origin.vy + Math.sqrt(Math.max(0, origin.vy ** 2 + 2 * gravity * origin.y))) / gravity
   const p = plan
     ? atDistance(plan.rail, plan.distance, plan.sign)
     : {
@@ -218,11 +279,19 @@ export function view(host: HTMLElement) {
   const sun = new T.DirectionalLight(0xffecd2, 2.05)
   sun.castShadow = true
   sun.shadow.mapSize.set(1536, 1536)
-  Object.assign(sun.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 0.2, far: 65 })
+  Object.assign(sun.shadow.camera, {
+    left: -17,
+    right: 17,
+    top: 17,
+    bottom: -17,
+    near: 0.2,
+    far: 65,
+  })
   sun.shadow.normalBias = 0.013
   sun.shadow.bias = -0.0001
   scene.add(sun, sun.target, new T.HemisphereLight(0xfff8fb, 0x9eaee6, 1.81))
-  const sky = plaza(scene)
+  const { sky, ground, grid, benches } = plaza(scene)
+  let floor: T.Mesh<T.BufferGeometry, T.Material> | undefined
   const avatar = skater()
   avatar.root.traverse((part) => (part.castShadow = true))
   const dots = new T.InstancedMesh(
@@ -239,6 +308,7 @@ export function view(host: HTMLElement) {
   const center = new T.Mesh(new T.CircleGeometry(0.095, 24), ring.material)
   ring.add(center)
   scene.add(avatar.root, dots, ring)
+  const feel = effects(scene)
   const resize = () => {
     const { clientWidth: w, clientHeight: h } = host
     if (!w || !h) return
@@ -249,18 +319,24 @@ export function view(host: HTMLElement) {
   new ResizeObserver(resize).observe(host)
   resize()
   let parts: ReturnType<typeof geometry> | undefined
-  let lastTrack: Course | undefined,
+  let lastTrack: Track | undefined,
     width = -1,
-    follow = 0
+    follow = 0,
+    fov = 48,
+    dip = 0
   const matrix = new T.Matrix4()
+  const aim = new T.Vector3(),
+    goal = new T.Vector3()
   return (
-    track: Course,
+    track: Track,
     r: Rider,
     angle: number,
     arc: boolean,
     zone: boolean,
     dt: number,
     reset: boolean,
+    cues: Cue[] = [],
+    elapsed = dt,
   ) => {
     if (track !== lastTrack) {
       if (parts) {
@@ -275,6 +351,14 @@ export function view(host: HTMLElement) {
       }
       parts = geometry(track)
       scene.add(parts.body, parts.guide)
+      if (floor) {
+        scene.remove(floor)
+        floor.geometry.dispose()
+        floor.material.dispose()
+        floor = undefined
+      }
+      if (track.terrain) scene.add((floor = terrain(track)))
+      ground.visible = grid.visible = benches.visible = !track.terrain
       lastTrack = track
       width = -1
     }
@@ -328,6 +412,8 @@ export function view(host: HTMLElement) {
       ring.scale.setScalar(1.4 - r.railAge * 8)
       ring.material.color.setHex(0xb9ff57)
     }
+    for (const cue of cues) feel.cue(cue, r)
+    feel.frame(r, track, elapsed, reset)
     const diff = r.yaw - follow
     follow = reset
       ? r.yaw
@@ -337,12 +423,38 @@ export function view(host: HTMLElement) {
     const range = (angle === 2 ? 6 : 5.5) * Math.min(1.65, scale)
     const height = angle === 1 ? 2.4 : angle === 2 ? 1.3 : 2.05
     const ahead = angle === 1 ? 2.9 : 1.9
+    // Look ahead along the rail or toward a targeted landing, so upcoming
+    // bends and transfers enter the frame before the rider reaches them.
+    goal.set(r.x + Math.sin(follow) * ahead, r.y + 0.92, r.z - Math.cos(follow) * ahead)
+    if (r.rail) {
+      const length = pathOf(r.rail).length
+      const p = atDistance(
+        r.rail,
+        Math.min(length, Math.max(0, r.railDistance + r.railDirection * 4)),
+        r.railDirection,
+      )
+      goal.lerp(new T.Vector3(p.x, p.y + 0.6, p.z), 0.45)
+    } else if (r.railTarget) {
+      const t = r.railTarget
+      const p = atDistance(t.rail, t.distance, t.sign)
+      goal.lerp(new T.Vector3(p.x, p.y + 0.6, p.z), 0.35)
+    }
+    if (reset) aim.copy(goal)
+    else aim.lerp(goal, 1 - Math.exp(-dt * 9))
+    // Widen the view with speed and settle the camera briefly on landing.
+    const target = 48 + 10 * Math.min(1, Math.max(0, (r.speed - 6) / 9)) ** 1.5
+    fov = reset ? target : fov + (target - fov) * (1 - Math.exp(-dt * 3))
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov = fov
+      camera.updateProjectionMatrix()
+    }
+    dip = Math.max(r.compression * 0.22, dip * Math.exp(-dt * 10))
     camera.position.set(
       r.x + Math.sin(side - follow) * range,
-      r.y + height * scale ** 0.5,
+      r.y + height * scale ** 0.5 - dip,
       r.z + Math.cos(side - follow) * range,
     )
-    camera.lookAt(r.x + Math.sin(follow) * ahead, r.y + 0.92, r.z - Math.cos(follow) * ahead)
+    camera.lookAt(aim.x, aim.y - dip * 0.5, aim.z)
     sky.position.copy(camera.position)
     sun.position.set(r.x - 11, 19, r.z - 10)
     sun.target.position.set(r.x, 0, r.z)
