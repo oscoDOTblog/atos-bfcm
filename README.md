@@ -31,7 +31,13 @@ Five layouts test whether lines chain into each other. Each one works with **Rid
 
 The caption turns gold in the last 0.3 s before a rail end. Jump then for up to 1.5 m/s more speed, capped at 14 m/s. Rolling off an end without jumping is a low 0.2 m hop that reaches the next segment. With Flow on, a square stance grinds with less drag, catches keep at least 97% of approach speed, air steering is stronger and crooked landings lose half as much speed. The camera looks ahead along the rail or toward a targeted landing, widens with speed and dips briefly on hard landings. Turn **Flow mechanics** off to compare with the 3A.13 controller. The pier game does not use any of this yet.
 
-See [playground tests](tests/playground.test.mjs), [flow tests](tests/flow.test.mjs) and [the rollout plan](docs/roadmap.md).
+### Sandbox · 3A.16
+
+**Sandbox** is a small connected park with no objectives. Full-width 2 m quarter pipes close both ends of the plaza. In between are a funbox in the start lane, a 1.2 m platform with a ramp and a hubba rail down its side, a 1.6 m bowl with a curved rail around it, a pyramid, a flat bar and six ledges with grindable inner edges.
+
+With Flow on, the rider follows terrain the way a board does. Gravity across your heading turns you toward the fall line, so a carve up a quarter pipe or bowl wall comes back down by itself. If you run out of speed facing uphill, you revert and roll back down fakie. Ledge and platform sides block you like walls, so you need an ollie to get on top. Flow off keeps the old behavior, which stalls on a slope.
+
+See [playground tests](tests/playground.test.mjs), [flow tests](tests/flow.test.mjs), [sandbox tests](tests/sandbox.test.mjs) and [the rollout plan](docs/roadmap.md).
 
 ## Play
 

@@ -83,7 +83,7 @@ function advance() {
   for (const trial of runs) trial.advance(auto ? trial.line() : controls)
   jump = false
   const out = (t: Trial) => Math.abs(t.rider.z) > 29 || Math.abs(t.rider.x) > 20
-  if ((demo && tick + 1 >= 120) || (!track.loop && runs.some(out)) || (auto && out(runs[mode]))) {
+  if ((demo && tick + 1 >= 120) || (!track.endless && runs.some(out))) {
     completed = true
     play(false)
   }
@@ -222,7 +222,10 @@ function draw(dt: number) {
   else if (!active) message = 'Paused · Step one tick or resume'
   else if (demo) message = '100 ms steering test'
   else if (r.boosting) message = 'Jump now for a boost' + laps
-  else if (auto) message = 'Ride line' + (laps || ' · ' + count)
+  else if (auto)
+    message =
+      'Ride line' +
+      (laps || (track.terrain ? ' · ' + r.reverts + (r.reverts === 1 ? ' revert' : ' reverts') : ' · ' + count))
   else if (r.declinedRail) message = 'Steering cancelled the catch'
   else if (r.charge > 0) message = 'Release to jump · ' + Math.round(r.charge * 100) + '%'
   else if (r.rail) message = 'On rail · Jump to pop off' + laps

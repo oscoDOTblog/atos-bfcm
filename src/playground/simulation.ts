@@ -11,6 +11,7 @@ export const layouts = [
   'Fork',
   'Spiral',
   'Flow circuit',
+  'Sandbox',
 ] as const
 export type Layout = (typeof layouts)[number]
 export interface Setup extends RailAssist {
@@ -31,7 +32,47 @@ export interface Track extends Course {
   decks: Deck[]
   // A closed circuit has no end of lane. The first rail marks each lap.
   loop: boolean
+  // Riding never runs out of lane, so the playground does not stop the run.
+  endless: boolean
+  // The ground is shaped, so the view draws the height field.
+  terrain: boolean
 }
+
+// 3A.16 sandbox. Full-width quarter pipes close both ends of the plaza.
+const qp = { radius: 3.5, height: 2, start: 22 }
+const qpReach = Math.sqrt(qp.radius ** 2 - (qp.radius - qp.height) ** 2)
+function quarter(d: number) {
+  if (d <= 0) return 0
+  if (d >= qpReach) return qp.height
+  return qp.radius - Math.sqrt(qp.radius ** 2 - d * d)
+}
+// A 1.6 m bowl with a 2.5 m flat bottom and 65° walls at the rim.
+export const bowl = { x: -7, z: 9, radius: 5, floor: 2.5, depth: 1.6 }
+const bowlCurve = 2.753
+export const ledges = [-11, 0, 11].flatMap((z) => [-15, 15].map((x) => ({ x, z })))
+export const platform = { minX: 3, maxX: 10, minZ: -18, maxZ: -10, height: 1.2, ramp: 3.5 }
+export function sandboxHeight(x: number, z: number) {
+  const r = Math.hypot(x - bowl.x, z - bowl.z)
+  if (r < bowl.radius) {
+    const t = Math.max(0, r - bowl.floor)
+    return -bowl.depth + bowlCurve - Math.sqrt(bowlCurve ** 2 - t * t)
+  }
+  let h = Math.max(quarter(-z - qp.start), quarter(z - qp.start))
+  // Funbox in the start lane: 2 m ramps either side of a 2 m deck.
+  if (Math.abs(x) <= 2.5) h = Math.max(h, 0.6 * clamp(Math.min(-z - 5, 11 + z) / 2))
+  const p = platform
+  if (x >= p.minX && x <= p.maxX && z >= p.minZ) {
+    if (z <= p.maxZ) h = Math.max(h, p.height)
+    else if (z < p.maxZ + p.ramp) h = Math.max(h, (p.height * (p.maxZ + p.ramp - z)) / p.ramp)
+  }
+  // Pyramid with a 3 m top and 2.5 m ramps.
+  const d = Math.max(Math.abs(x - 8), Math.abs(z - 9))
+  if (d < 4) h = Math.max(h, 0.9 * clamp((4 - d) / 2.5))
+  for (const l of ledges)
+    if (Math.abs(x - l.x) <= 1.55 && Math.abs(z - l.z) <= 3.55) h = Math.max(h, 0.43)
+  return h
+}
+const clamp = (v: number) => Math.min(1, Math.max(0, v))
 
 type Point = { x: number; y: number; z: number }
 const y = 0.75
@@ -127,8 +168,35 @@ export function course(layout: Layout): Track {
         ],
       },
     )
+  } else if (layout === 'Sandbox') {
+    rails.push(
+      // Hubba beside the platform ramp, continuing along its edge.
+      {
+        points: [
+          { x: 10.7, y: 1.75, z: -17.5 },
+          { x: 10.7, y: 1.75, z: -10 },
+          { x: 10.7, y: 0.55, z: -6.5 },
+        ],
+      },
+      { points: line([-5, -3], [-5, -17]).map((p) => ({ ...p, y: 0.6 })) },
+      {
+        points: arc(bowl.x, bowl.z, 6.2, -0.15 * Math.PI, -0.85 * Math.PI).map((p) => ({
+          ...p,
+          y: 0.6,
+        })),
+      },
+      // Grindable inner edges of the ledges.
+      ...ledges.map((l) => ({
+        points: [
+          { x: l.x - Math.sign(l.x) * 1.55, y: 0.43, z: l.z - 3.4 },
+          { x: l.x - Math.sign(l.x) * 1.55, y: 0.43, z: l.z + 3.4 },
+        ],
+      })),
+    )
   } else rails.push({ points: [start, { x: 0, y, z: -16 }] })
+  const sandbox = layout === 'Sandbox'
   const height = (x: number, z: number) => {
+    if (sandbox) return sandboxHeight(x, z)
     for (const d of decks)
       if (Math.abs(x - d.x) <= d.width / 2 && Math.abs(z - d.z) <= d.depth / 2) return d.height
     return 0
@@ -137,6 +205,8 @@ export function course(layout: Layout): Track {
     layout,
     decks,
     loop: layout === 'Flow circuit',
+    endless: layout === 'Flow circuit' || sandbox,
+    terrain: sandbox,
     height,
     halfWidth: 24,
     halfLength: 32,
@@ -197,7 +267,7 @@ export class Trial {
     const shortcut = this.track.loop && this.laps % 2 === 1 && r.rail === this.track.rails[0]
     const rolling = !r.rail && !r.air && this.tick > 0
     return {
-      push: rolling ? 1 : 0,
+      push: rolling && r.speed < 9 ? 1 : 0,
       turn: shortcut ? -1 : 0,
       jump: this.tick === 0 || boost,
     }

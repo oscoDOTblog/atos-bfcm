@@ -11,7 +11,8 @@ type Point = { x: number; y: number; z: number }
 const point = (p: Point) => new T.Vector3(p.x, p.y, p.z)
 
 function plaza(scene: T.Scene) {
-  const city = new T.Group()
+  const city = new T.Group(),
+    outer = new T.Group()
   let seed = 17
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   for (let i = 0; i < 95; i++) {
@@ -58,9 +59,11 @@ function plaza(scene: T.Scene) {
     box(city, 0x6878af, sign * 10, 0.008, 0, 0.15, 0.01, 61)
     for (let i = -2; i <= 2; i++) {
       const z = i * 11
-      box(city, 0x7883a6, sign * 15, 0.18, z, 3, 0.36, 7)
-      box(city, 0xe9e6f0, sign * 15, 0.39, z, 3.1, 0.08, 7.1)
-      box(city, 0xff6843, sign * 13.47, 0.29, z, 0.04, 0.1, 7)
+      // The sandbox's quarter pipes cover the end benches.
+      const group = Math.abs(i) === 2 ? outer : city
+      box(group, 0x7883a6, sign * 15, 0.18, z, 3, 0.36, 7)
+      box(group, 0xe9e6f0, sign * 15, 0.39, z, 3.1, 0.08, 7.1)
+      box(group, 0xff6843, sign * 13.47, 0.29, z, 0.04, 0.1, 7)
     }
   }
   for (let i = 0; i < 3; i++)
@@ -79,7 +82,9 @@ function plaza(scene: T.Scene) {
   grid.material.opacity = 0.45
   const scenery = batch(city)
   scenery.children[0].castShadow = false
-  scene.add(ground, grid, scenery)
+  const benches = batch(outer)
+  benches.children[0].castShadow = false
+  scene.add(ground, grid, scenery, benches)
 
   const sky = new T.Mesh(
     new T.SphereGeometry(132, 40, 22),
@@ -100,7 +105,53 @@ function plaza(scene: T.Scene) {
     }),
   )
   scene.add(sky)
-  return sky
+  return { sky, ground, grid, benches }
+}
+
+// Sample the height field on a 0.2 m grid. Shade flats, slopes and
+// raised tops differently so transitions read at a glance.
+function terrain(track: Track) {
+  const geometry = new T.PlaneGeometry(48, 64, 240, 320)
+  geometry.rotateX(-Math.PI / 2)
+  const pos = geometry.attributes.position
+  const colors = new Float32Array(pos.count * 3)
+  const color = new T.Color()
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      z = pos.getZ(i)
+    const h = track.height(x, z)
+    pos.setY(i, h)
+    const e = 0.2
+    const slope =
+      Math.hypot(
+        track.height(x + e, z) - track.height(x - e, z),
+        track.height(x, z + e) - track.height(x, z - e),
+      ) /
+      (2 * e)
+    color.setHex(
+      slope > 1.4
+        ? 0x6d7fc2
+        : slope > 0.12
+          ? h < -0.02
+            ? 0x93a8e3
+            : 0x9aa9dd
+          : h > 0.3
+            ? 0xe4e1ea
+            : h < -0.02
+              ? 0xb3c3ee
+              : 0xc3c6d0,
+    )
+    color.toArray(colors, i * 3)
+  }
+  geometry.setAttribute('color', new T.BufferAttribute(colors, 3))
+  geometry.computeVertexNormals()
+  const mesh = new T.Mesh(
+    geometry,
+    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
+  )
+  // Receiving only. Self-shadowing a 0.2 m grid causes acne on flat tops.
+  mesh.receiveShadow = true
+  return mesh
 }
 
 function geometry(track: Track) {
@@ -238,7 +289,8 @@ export function view(host: HTMLElement) {
   sun.shadow.normalBias = 0.013
   sun.shadow.bias = -0.0001
   scene.add(sun, sun.target, new T.HemisphereLight(0xfff8fb, 0x9eaee6, 1.81))
-  const sky = plaza(scene)
+  const { sky, ground, grid, benches } = plaza(scene)
+  let floor: T.Mesh<T.BufferGeometry, T.Material> | undefined
   const avatar = skater()
   avatar.root.traverse((part) => (part.castShadow = true))
   const dots = new T.InstancedMesh(
@@ -295,6 +347,14 @@ export function view(host: HTMLElement) {
       }
       parts = geometry(track)
       scene.add(parts.body, parts.guide)
+      if (floor) {
+        scene.remove(floor)
+        floor.geometry.dispose()
+        floor.material.dispose()
+        floor = undefined
+      }
+      if (track.terrain) scene.add((floor = terrain(track)))
+      ground.visible = grid.visible = benches.visible = !track.terrain
       lastTrack = track
       width = -1
     }

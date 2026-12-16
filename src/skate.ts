@@ -144,8 +144,10 @@ export class Rider {
   private carve = 0
   private pushes = new PushCycle()
   private cruise = new Cruise()
-  // Flow candidates. boosts counts timed pops off a rail end.
+  // Flow candidates. boosts counts timed pops off a rail end and reverts
+  // counts stalls on a transition that rolled back down.
   boosts = 0
+  reverts = 0
   private endTime = Infinity
   private quick = false
   private wasCrouch = false
@@ -593,6 +595,11 @@ export class Rider {
     const startY = this.y
     for (let i = 0; i < slices; i++) {
       const ground = floorAt(track, this.x + dx * stride, this.z + dz * stride, this.y + 0.15)
+      // Flow treats a sudden rise in the height field as a wall, not a step.
+      if (this.flow && !this.rail && ground - this.y > 0.25) {
+        this.bump(track, this.x + dx * stride, this.z + dz * stride)
+        break
+      }
       const drop = riding && this.y - ground > 0.15
       const dy = riding && !drop ? ground - this.y : vertical / slices
       if (!this.displace(track, dx * stride, dy, dz * stride)) break
@@ -634,6 +641,56 @@ export class Rider {
       this.z = clamp(this.z, track.minZ ?? -track.halfLength, track.halfLength)
       this.yaw = Math.atan2(side ? -dx : dx, end ? dz : -dz)
       this.speed *= 0.88
+    }
+  }
+
+  // Reflect off a ledge or platform side, using the height-field gradient
+  // across the step as the wall normal.
+  private bump(track: Course, x: number, z: number) {
+    const e = 0.3
+    const gx = track.height(x + e, z) - track.height(x - e, z)
+    const gz = track.height(x, z + e) - track.height(x, z - e)
+    const length = Math.hypot(gx, gz)
+    const dx = Math.sin(this.yaw),
+      dz = -Math.cos(this.yaw)
+    const nx = length ? -gx / length : -dx,
+      nz = length ? -gz / length : -dz
+    const vx = dx * this.speed,
+      vz = dz * this.speed
+    const into = vx * nx + vz * nz
+    if (into >= 0) return
+    const rx = vx - 2 * into * nx,
+      rz = vz - 2 * into * nz
+    this.speed = Math.hypot(rx, rz) * 0.7
+    if (this.speed > 0.01) this.yaw = Math.atan2(rx, -rz)
+    this.approach = undefined
+    this.predictionAge = Infinity
+  }
+
+  // Flow: gravity across the heading turns the board toward the fall line,
+  // so a carve up a bank comes back down. A stall facing uphill reverts.
+  private fallLine(track: Course) {
+    const e = 0.1,
+      ceiling = this.y + 0.3
+    const center = floorAt(track, this.x, this.z, ceiling)
+    const sample = (x: number, z: number) => {
+      const h = floorAt(track, this.x + x, this.z + z, ceiling)
+      return Math.abs(h - center) > 0.25 ? center : h
+    }
+    const gx = (sample(e, 0) - sample(-e, 0)) / (2 * e)
+    const gz = (sample(0, e) - sample(0, -e)) / (2 * e)
+    const slope = Math.hypot(gx, gz)
+    if (slope < 0.05) return
+    const s = Math.sin(this.yaw),
+      c = Math.cos(this.yaw)
+    const uphill = gx * s - gz * c
+    const across = -(gx * c + gz * s)
+    const pull = (slopeGravity * across) / Math.sqrt(1 + slope * slope)
+    this.yaw += clamp(pull / Math.max(this.speed, 1.5), -4, 4) * step
+    if (this.speed < 0.4 && uphill > 0.12) {
+      this.yaw += Math.PI
+      this.speed = 0.4
+      this.reverts++
     }
   }
 
@@ -1085,6 +1142,7 @@ export class Rider {
         Math.abs(steer) *
         carveRate(this.speed, this.carve, this.crouch) *
         step
+      if (this.flow) this.fallLine(track)
       pitch = this.ride(track, input)
     }
 
