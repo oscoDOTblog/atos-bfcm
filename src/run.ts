@@ -1,10 +1,16 @@
 import { TrickSession } from './tricks.ts'
 import { pier, spawn, tokens } from './course.ts'
 import { floorAt } from './terrain.ts'
+import { Cable } from './rails.ts'
 import { Rider, step, type Controls } from './skate.ts'
 
 export class Run {
   rider: Rider
+  private readonly track = {
+    ...pier,
+    rails: pier.rails.map((r) => (r instanceof Cable ? new Cable(r.a, r.b, r.sag, r.pace) : r)),
+  }
+  readonly cables = this.track.rails.filter((r): r is Cable => r instanceof Cable)
   readonly start: typeof spawn
 
   private safe: typeof spawn & { y: number }
@@ -21,6 +27,8 @@ export class Run {
   }
 
   collected = new Set<number>()
+  private firstCable?: Cable
+  linkedCables = false
   score = 0
   combo = 0
   chain = 0
@@ -46,6 +54,8 @@ export class Run {
   recover(blocked = false) {
     if (this.finished) return
     if (this.tricks) this.tricks = new TrickSession()
+    this.firstCable = undefined
+    this.linkedCables = false
     const { x, y, z, yaw } = this.safe
     this.rider = new Rider(pier, x, z, y)
     this.rider.yaw = yaw
@@ -128,7 +138,19 @@ export class Run {
       return
     }
     if (input.jump && !r.air) this.sound(185)
-    r.tick(pier, input, this.tricks?.landed ?? this.award)
+    for (const cable of this.cables) cable.advance(step)
+    const prior = r.rail
+    r.tick(this.track, input, this.tricks?.landed ?? this.award)
+    if (r.rail instanceof Cable) {
+      if (r.rail !== prior) {
+        this.linkedCables = !!this.firstCable && this.firstCable !== r.rail
+        this.firstCable = r.rail
+        this.sound(this.linkedCables ? 880 : 660)
+      }
+    } else if (!r.air) {
+      this.firstCable = undefined
+      this.linkedCables = false
+    }
     if (this.tricks) {
       const bank = this.tricks.tick(r, input)
       if (bank) this.award('Banked', bank)

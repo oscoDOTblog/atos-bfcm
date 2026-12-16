@@ -1,11 +1,14 @@
 import { World, createSystem, SessionMode } from '@iwsdk/core'
 import * as T from 'three'
 import { step } from './skate.ts'
-import { speedLimit } from './motion.ts'
+import { BalanceTap, speedLimit } from './motion.ts'
 import {
   bridgeSpawn,
+  cableSpawn,
+  boxSpawn,
   lineSpawn,
   wallSpawn,
+  rollSpawn,
   bowlSpawn,
   copingSpawn,
   pier,
@@ -18,14 +21,20 @@ import { bankDelay, spinPoints } from './tricks.ts'
 import { Run } from './run.ts'
 import { skater } from './avatar.ts'
 import { buildPark } from './park.ts'
+import { Cable } from './rails.ts'
+import { drawCables, railFeedback, grindSound } from './rail-feedback.ts'
 import { connect } from './peers.ts'
 
 const el = (id: string) => document.getElementById(id)!
 const menu = el('menu') as HTMLDialogElement
 let run = new Run(),
   audio: AudioContext | undefined,
+  scrape: ReturnType<typeof grindSound> | undefined,
   muted = false
 let queued = false,
+  touchRide = false,
+  latePress = false,
+  exitTap = false,
   flipTap = false,
   pushTap = false,
   vrPressed = false,
@@ -35,6 +44,12 @@ try {
   best = Number(localStorage.getItem('pier-best')) || 0
 } catch {}
 const keys = new Set<string>()
+const frontTap = new BalanceTap(),
+  rearTap = new BalanceTap()
+function balanceKey(code: string) {
+  if (code === 'KeyW' || code === 'ArrowUp') return frontTap
+  if (code === 'KeyS' || code === 'ArrowDown') return rearTap
+}
 const unlock = () => {
   if (!muted && window.AudioContext) {
     audio ??= new AudioContext()
@@ -56,10 +71,13 @@ function note(hz: number) {
 }
 run.sound = note
 function release() {
+  scrape?.(0)
   run.rider.cancelJump()
-  vrPressed = false
+  touchRide = vrPressed = false
   keys.clear()
-  queued = pushTap = flipTap = false
+  frontTap.reset()
+  rearTap.reset()
+  queued = pushTap = flipTap = latePress = exitTap = false
   document.querySelectorAll('.pressed').forEach((b) => b.classList.remove('pressed'))
 }
 function restart(timed: boolean, start = spawn, tricks = false) {
@@ -101,6 +119,9 @@ el('tricks').onclick = () => restart(false, spawn, true)
 el('trial').onclick = () => restart(true)
 el('free').onclick = () => restart(false)
 el('bridge').onclick = () => restart(false, bridgeSpawn, !!run.tricks)
+el('box').onclick = () => restart(false, boxSpawn, !!run.tricks)
+el('cables').onclick = () => restart(false, cableSpawn, !!run.tricks)
+el('roll').onclick = () => restart(false, rollSpawn, !!run.tricks)
 el('lines').onclick = () => restart(false, lineSpawn, !!run.tricks)
 el('bowls').onclick = () => restart(false, bowlSpawn, !!run.tricks)
 el('coping').onclick = () => restart(false, copingSpawn, !!run.tricks)
@@ -120,10 +141,19 @@ function press(code: string) {
   unlock()
   if (code === 'Escape') pause()
   else if (code === 'Backspace') run.recover()
+  else if (code === 'Enter' && run.rider.box?.state === 'slide') exitTap = true
   else if (code === 'KeyR') restart(run.timed, run.start, !!run.tricks)
   else {
     // A quick tap can start and finish between two display frames.
-    if (code === 'KeyJ') flipTap = true
+    if (run.tricks) balanceKey(code)?.press(performance.now() / 1000)
+    if (code === 'Space') {
+      latePress =
+        !!run.tricks &&
+        !run.rider.box &&
+        run.rider.air > 0.25 &&
+        (run.rider.trickWindow ?? 0) >= 0.3
+    }
+    if (code === 'KeyJ' || (code === 'Space' && latePress)) flipTap = true
     if (code === 'KeyW' || code === 'ArrowUp') pushTap = true
     keys.add(code)
     if (run.tricks) trickButtons.get(code)?.classList.add('pressed')
@@ -136,30 +166,46 @@ const trickButtons = new Map(
   ]),
 )
 function lift(code: string) {
+  const tap = balanceKey(code)
+  if (tap) tap.held = false
   trickButtons.get(code)?.classList.remove('pressed')
-  if (keys.delete(code) && code === 'Space' && !menu.open) queued = true
+  if (keys.delete(code) && code === 'Space') {
+    if (!menu.open && !latePress) queued = true
+    latePress = false
+  }
 }
 window.addEventListener('keydown', (e) => {
   if (menu.open) return
   if (
+    (e.code === 'Enter' && run.rider.box?.state === 'slide') ||
     e.code === 'Backspace' ||
     e.code === 'Space' ||
     e.code === 'Escape' ||
     e.code.startsWith('Arrow')
   )
     e.preventDefault()
+  if (e.code === 'KeyW' || e.code === 'KeyS' || e.code.startsWith('Arrow')) touchRide = false
   if (!e.repeat) press(e.code)
 })
 window.addEventListener('keyup', (e) => lift(e.code))
 for (const b of document.querySelectorAll<HTMLButtonElement>('[data-key]')) {
   b.onpointerdown = (e) => {
+    if (b.dataset.key === 'KeyW') touchRide = e.pointerType === 'touch'
     b.setPointerCapture(e.pointerId)
     b.classList.add('pressed')
     press(b.dataset.key!)
   }
   b.onpointerup = () => lift(b.dataset.key!)
+  b.onpointercancel = () => {
+    touchRide = false
+  }
   b.onlostpointercapture = () => {
-    if (b.dataset.key === 'Space' && keys.has('Space')) run.rider.cancelJump()
+    if (b.dataset.key === 'Space' && keys.has('Space')) {
+      run.rider.cancelJump()
+      latePress = false
+    }
+    const tap = balanceKey(b.dataset.key!)
+    if (tap) tap.held = false
     keys.delete(b.dataset.key!)
     b.classList.remove('pressed')
   }
@@ -177,7 +223,9 @@ function controls(session?: XRSession, headYaw = 0) {
   let flip = keys.has('KeyJ'),
     grab = keys.has('KeyK'),
     spin = keys.has('KeyL'),
-    manual = keys.has('KeyM')
+    manual = keys.has('KeyM') || rearTap.held
+  const noseManual = frontTap.held
+  if (noseManual || rearTap.held) push = 0
   if (session)
     for (const source of session.inputSources) {
       const pad = source.gamepad
@@ -185,7 +233,7 @@ function controls(session?: XRSession, headYaw = 0) {
       if (source.handedness === 'left') {
         const [x, y] = pad.axes.slice(-2)
         const strength = Math.hypot(x, y)
-        if (strength > 0.18) {
+        if (strength > 0.12) {
           const angle = headYaw + Math.atan2(x, -y) - run.rider.yaw
           turn = Math.atan2(Math.sin(angle), Math.cos(angle)) * 1.8
           push = Math.min(1, strength)
@@ -209,8 +257,11 @@ function controls(session?: XRSession, headYaw = 0) {
     grab,
     spin,
     manual,
+    noseManual,
+    cruise: touchRide && !session,
+    exitSlide: exitTap,
     jump: queued,
-    crouch: keys.has('Space') || trigger,
+    crouch: (!latePress && keys.has('Space')) || trigger,
   }
 }
 function trickReadout() {
@@ -244,6 +295,22 @@ function readout() {
   const recent = run.flash > 0 ? run.last : r.boost ? 'Boost!' : ''
   let msg = recent
   if (r.wallTime) msg = 'Wallplant'
+  else if (r.box) msg = r.box.name
+  else if (
+    run.start === boxSpawn &&
+    !r.air &&
+    !r.rail &&
+    r.z > 7.6 &&
+    r.z < 11.4 &&
+    r.speed > 9 &&
+    Math.abs(r.x - boxSpawn.x) < 0.7 &&
+    Math.cos(r.yaw) > 0.998
+  )
+    msg = 'Jump now'
+  else if (r.hanging) msg = 'Rim stall'
+  else if (r.tipping) msg = 'Drop-in'
+  else if (r.rail instanceof Cable) msg = run.linkedCables ? 'Cables linked!' : 'Cable ride'
+  else if (r.rail && 'drive' in r.rail && r.rail.drive && r.railDirection > 0) msg = 'Launch rail'
   else if (trick) msg = trick
   else if (r.spine) msg = 'Spine transfer'
   else if (!run.tricks && r.rail)
@@ -258,7 +325,7 @@ function readout() {
 async function start() {
   const world = await World.create(el('world'), {
     xr: { sessionMode: SessionMode.ImmersiveVR, offer: 'none' },
-    render: { fov: 60, near: 0.05, far: 240 },
+    render: { fov: 66.67, near: 0.05, far: 240 },
     features: { locomotion: false, spatialUI: false },
   })
   const { scene, camera, player, renderer } = world
@@ -268,6 +335,8 @@ async function start() {
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.needsUpdate = true
   const animate = buildPark(scene)
+  const rails = railFeedback(scene)
+  const cables = drawCables(scene, run.cables)
   const online = connect(scene)
   const avatar = skater()
   world.createTransformEntity(avatar.root)
@@ -305,7 +374,7 @@ async function start() {
         input.flip ||= flipTap
         while (elapsed >= step) {
           run.tick(input)
-          pushTap = queued = input.jump = flipTap = false
+          pushTap = queued = input.jump = input.exitSlide = exitTap = flipTap = false
           input.flip = heldFlip
           elapsed -= step
         }
@@ -321,12 +390,22 @@ async function start() {
       const dx = Math.sin(r.yaw),
         dz = -Math.cos(r.yaw)
       const ground = contact(pier, r.x, r.y, r.z, r.yaw)
-      const pose = run.tricks?.pose
+      const pose = run.tricks?.pose ?? r.box?.pose(r.air, r.duration)
+      rails(r)
+      cables(run.cables)
+      if (audio && r.rail && !scrape) scrape = grindSound(audio)
+      scrape?.(
+        r.rail && !(r.rail instanceof Cable) && !muted && !menu.open && !document.hidden
+          ? r.speed
+          : 0,
+      )
+      const blend = r.railBlend,
+        offset = r.railOffset
       avatar.pose(
-        r.x,
-        r.y,
-        r.z,
-        r.yaw,
+        r.x + offset.x * (1 - blend),
+        r.y + offset.y * (1 - blend),
+        r.z + offset.z * (1 - blend),
+        r.yaw + offset.yaw * (1 - blend),
         r.lean,
         pose?.phase ?? r.air / (r.duration || 1),
         pose?.name ?? r.move ?? '',
@@ -334,7 +413,10 @@ async function start() {
         r.wallTime ? 0.85 : r.pitch,
         r.wallTime ? 1 : Math.max(r.crouch, r.compression),
         r.roll,
-        pose?.degrees,
+        (pose?.degrees ||
+          (r.air && r.move !== 'Backside 360' ? (r.boardSpin * 180) / Math.PI : 0)) +
+          (r.landingTwist * 180) / Math.PI,
+        blend,
       )
       shadow.position.set(r.x, ground.y + 0.025, r.z)
       shadow.scale.set(0.39, 0.8, 1)
@@ -347,6 +429,11 @@ async function start() {
       } else {
         player.position.set(0, 0, 0)
         player.rotation.y = 0
+        const fov = 66.67 + Math.min(1, r.boost / 1.5) * 4
+        if (Math.abs(camera.fov - fov) > 0.01) {
+          camera.fov = fov
+          camera.updateProjectionMatrix()
+        }
         const diff = r.yaw - follow
         follow = run.started
           ? follow + Math.atan2(Math.sin(diff), Math.cos(diff)) * (1 - Math.exp(-10 * dt))

@@ -1,8 +1,9 @@
 import { bridge, bridgeGeometry, bridgeZ } from './bridge.ts'
 import * as T from 'three'
 import { box, ball, pole, shape, batch } from './art.ts'
-import { pier, tokens, banks, spine } from './course.ts'
-import { pathOf, atDistance } from './rails.ts'
+import { margin } from './box-slide.ts'
+import { pier, tokens, banks, spine, slideBox } from './course.ts'
+import { Cable, pathOf, atDistance } from './rails.ts'
 
 const navy = 0x24315a,
   coral = 0xff532f,
@@ -76,6 +77,8 @@ function terrain() {
                   ? blue
                   : coral
     }
+    const boxEdge = margin(slideBox, x, z)
+    if (boxEdge > -0.5) color = boxEdge >= 0 ? navy : coral
     if (z > 32 && z < 52 && Math.abs(x) < 16 && outer > 4) {
       color = Math.abs(x) < 13 && Math.abs(z - spine.z) < 7 ? 0xffffff : navy
     }
@@ -189,17 +192,48 @@ function details() {
         0.48 * direction
     }
   }
+  // Mark the takeoff window and both edges of the slideable top.
+  for (const side of [-1, 1]) {
+    for (const z of [9, 10.2, 11.4])
+      box(g, cream, slideBox.x + side * 0.47, 0.015, z, 1.12, 0.026, 0.25).rotation.y = -side * 0.44
+    const x = slideBox.x + side * (slideBox.halfWidth - 0.1)
+    box(g, 0x18fcdc, x, slideBox.top + 0.008, slideBox.z, 0.12, 0.016, slideBox.halfLength * 2)
+    for (let i = -4; i <= 4; i++)
+      box(g, cream, x - side * 0.19, slideBox.top + 0.008, slideBox.z + i, 0.18, 0.016, 0.075)
+  }
   // Wallplant takeoff stripe and target on the bridge support.
   for (const side of [-1, 1]) {
     box(g, cream, 5.5 + side * 0.51, 0.012, -9.5, 1.18, 0.024, 0.22).rotation.y = side * -0.45
     box(g, coral, 5.5, -0.19 * side + 1.7, -12.19, 0.3, 0.3, 0.022).rotation.z = Math.PI / 4
   }
   for (const r of pier.rails) {
+    if (r instanceof Cable) {
+      // Fixed anchor posts. The live span is drawn separately from the park batch.
+      for (const { x, y, z } of [r.a, r.b]) {
+        pole(g, navy, [x, 0, z], [x, y, z], 0.115)
+        for (const h of [0.16, y - 0.2]) pole(g, coral, [x, h - 0.08, z], [x, h + 0.08, z], 0.125)
+        ball(g, cream, x, y, z, 0.13, 0.13, 0.13)
+        box(g, navy, x, 0.04, z, 0.52, 0.08, 0.46)
+      }
+      continue
+    }
+    const powered = 'drive' in r && r.drive
+    const color = powered ? 0x19efda : gold
+    if (powered && 'points' in r) {
+      const { x, z } = r.points[0]
+      for (let i = 0; i < 4; i++)
+        for (const sign of [-1, 1]) {
+          box(g, navy, x + sign * 0.47, 0.013, z + 3.6 - i * 0.87, 1.18, 0.025, 0.34).rotation.y =
+            -sign * 0.48
+          box(g, color, x + sign * 0.47, 0.032, z + 3.6 - i * 0.87, 1.08, 0.016, 0.18).rotation.y =
+            -sign * 0.48
+        }
+    }
     const path = pathOf(r)
     const coping = 'coping' in r && r.coping
     for (const { a, b } of path.segments) {
-      pole(g, gold, [a.x, a.y, a.z], [b.x, b.y, b.z], 0.094)
-      ball(g, gold, a.x, a.y, a.z, 0.095, 0.095, 0.095)
+      pole(g, color, [a.x, a.y, a.z], [b.x, b.y, b.z], 0.094)
+      ball(g, color, a.x, a.y, a.z, 0.095, 0.095, 0.095)
     }
     const supports = Math.ceil(path.length / (coping ? 1.25 : 6))
     for (let i = 0; i <= supports; i++) {

@@ -83,7 +83,10 @@ test('arc length carries across joints in either direction and a steep stall rev
   }
   const r = new Rider(flat, 4, 0)
   Object.assign(r, { rail: ramp, speed: 2, y: 2.5, yaw: Math.PI / 2 })
-  for (let i = 0; i < 100; i++) r.tick(flat, idle, noop)
+  r.tick(flat,idle,noop)
+  // Rail gravity is 9.81 m/s². Check the first step and reversal after a second.
+  close(r.speed,2-(1.2+9.81/Math.sqrt(5))*step)
+  for (let i = 1; i < 120; i++) r.tick(flat, idle, noop)
   assert.ok(r.rail === ramp && r.x < 4 && r.y < 2.5 && r.speed > 2)
 })
 

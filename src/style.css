@@ -272,6 +272,7 @@ dialog button {
   margin: 0;
 }
 .practice small {
+  grid-column: 1 / -1;
   color: var(--accent);
 }
 dialog::backdrop {

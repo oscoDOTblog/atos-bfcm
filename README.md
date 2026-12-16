@@ -4,7 +4,7 @@ An original arcade skatepark for browser and experimental WebXR play. Built with
 
 ![A skater at the starting line on Sunset Pier](docs/sunset-pier.jpg)
 
-[Phase roadmap](docs/roadmap.md) · [Physics and gameplay analysis](docs/BFCM-physics-and-gameplay.md) · [Tuning and test cases](docs/BFCM-tuning.json)
+[Phase roadmap](docs/roadmap.md) · [Mechanics audit](docs/rail-feel.md) · [Physics and gameplay analysis](docs/BFCM-physics-and-gameplay.md) · [Tuning and test cases](docs/BFCM-tuning.json)
 
 ## Play
 
@@ -26,7 +26,7 @@ Open the local URL printed by Vite. Hold W to take the first boost straight over
 | Recover without restarting | Backspace | Pause → Recover rider |
 | Restart | R | Select the mode again |
 
-Holding a crouch builds speed once rolling. A sustained turn tightens the carve. Steer to either side while popping off a rail to clear it. Rolling off a ledge gives you 0.25 seconds to jump.
+On touch, tap Ride to cruise toward 12 m/s. Hold Brake to slow down and release it to keep the lower pace. Braking below 1.5 m/s cancels cruise. On keyboard, release W to coast. Crouch without pushing to build speed once rolling. A sustained turn tightens the carve. Steer to either side while popping off a rail to clear it. Rolling off a ledge gives you 0.25 seconds to jump.
 
 Free skate is unlimited. **90s score attack** starts on the first push, crouch or jump. Land moving tricks, slide and collect chips within 2.6 seconds to chain points up to 8×. Timed personal bests stay in this browser when local storage is available.
 
@@ -40,9 +40,21 @@ Open **Pause → New trick session** for untimed, player-controlled tricks. To p
 | Flip | J | Flip | Press at takeoff for a kickflip. Steer left for a hardflip or right for a 360 flip. |
 | Late flip | J after takeoff | Flip after takeoff | Wait at least 0.18 s and leave 0.30 s of air. Charge your pop to widen the window. Late flips earn 1.5×. |
 | Grab | Hold K | Hold Grab | Hold for at least 0.12 s in the air. Choose Indy with neutral steering, Method with left or Nose Grab with right. A grab can follow a completed flip. |
-| Spin | Hold L | Hold Spin | Steer left as the spin starts to reverse direction. Each half-turn counts on a ground landing with 35° of tolerance. |
+| Spin | Hold L | Hold Spin | Steer in flight for a gradual spin, or hold Spin for immediate rotation. Left reverses direction. Each half-turn counts on a ground landing with 35° of tolerance. |
 | Manual | Hold M | Hold Manual | Roll without braking or crouching. Balance starts after 0.20 s and links the line. Scoring starts 0.72 s later. |
-| Rail | Neither, K or J | Neither, Grab or Flip | At contact choose a 50-50, boardslide or darkslide respectively. The 50-50 keeps more speed. Your choice lasts until you leave the rail. |
+| Balance | Double-tap W or S and hold | Double-tap Ride or Brake and hold | Press again within 175 ms. Forward gives a nose manual and back a manual. Catch a rail in balance for a nosegrind or 5-0. |
+| Rail | K or J | Grab or Flip | Select a boardslide or darkslide at contact or in the final 0.25 s of a guided approach. Otherwise board angle and contact choose the stance. |
+
+For a second set of tricks, hold Manual as you press Flip or Grab in the air. To use Brake as a modifier, press it after takeoff and release before landing. Press Jump again more than 0.25 s into a long flight for a late flip with at least 0.30 s remaining.
+
+| Buttons in air | Left | Straight | Right |
+| --- | --- | --- | --- |
+| Flip | Hardflip | Kickflip | 360 Flip |
+| Manual + Flip | Varial Kickflip | 360 Shuv-it | Impossible |
+| Grab | Method | Indy | Nose Grab |
+| Manual + Grab | Melon | Mute | Stalefish |
+| Brake + Grab | Crossbone | Tail Grab | Judo |
+| Brake + Manual + Grab | Tuck Knee | Tuck Knee | Tuck Knee |
 
 **First line to try.** Pick **Twin bowls** and hold Ride or W. Before you reach the gold stripe, hold Flip, Grab and Spin. The flight across the spine has room for all three. Release them after landing and ride on flat ground to bank. For a simpler line, pick **Rail gap** and hold Flip through the first catch for a darkslide.
 
@@ -54,10 +66,15 @@ Open Pause and choose a **Free skate start**. Each button starts a fresh run. Pr
 
 | Start | What to try |
 | --- | --- |
-| Rail gap | Hold W or Ride. Follow the first gold rail up the bend and stay straight across the striped gap to catch the second rail. Repeat with a hard turn in the air to miss it. |
+| Roll-on rail | Hold W or tap Ride. The low end leads directly into a grind. Pop straight to rejoin, or steer while popping to leave the rail. |
+| Rail gap | Hold W or Ride. Follow the first gold rail up the bend and stay straight across the striped gap to catch the second rail. A short steering tap keeps the line. Hold a hard turn in the air for at least 0.10 s to miss it. |
 | Twin bowls | Hold W or Ride from the drop-in. Aim across the gold stripe to clear the spine and land in the other bowl. Turn early to carve along the blue wall instead. |
-| Curved coping | Hold W or Ride onto the gold rim. Steer right as you pop to drop into the bowl. |
+| Curved coping | Ride onto the gold rim. Hold right once attached to tip into the bowl. For a stall, release Ride and brake on the rim. Jump during the stall or let the board roll in. |
+| Cable run | Hold W or tap Ride. The turquoise rail launches you onto the striped cables. Stay straight through the gap for **Cables linked!** Hold Jump after attaching to the launch rail for a higher pop. |
+| Casper box | Hold W or tap Ride. Tap Jump on the white arrows when **Jump now** appears. Land on the dark top and steer to spin. Brake, press Enter, pop or ride off the end to flip back. |
 | Wallplant | Ride toward the two red diamonds on the bridge pillar. Tap Jump at the white arrow. A successful plant pauses for 0.15 seconds, reflects the rider at 80% speed and earns 300 base points on landing. |
+
+**Box choices.** In Trick Session, release Jump with no modifier for Casper. Hold Manual for Nose Casper or Grab for Primo at release. A roll across the box earns no slide. A slide earns 150 points and 125 per second, plus 100 for each credited half-turn before repeat penalties. A cable grind earns 1.5× its normal start and held points. Linking two distinct cables without touching down gives a cue. The link itself adds no bonus.
 
 Use **Recover rider** to return to the last clear stretch at rest. If you keep pushing against a support, recovery looks for a clear exit after about 0.75 seconds. The run keeps its points and chips, and the timer continues.
 
@@ -73,10 +90,11 @@ Run `PIER_SHARED=1 npm run dev` and open two tabs. Move off the spawn point to s
 
 ## Moving the controller into TO//FLOW
 
-- **src/skate.ts** exports Rider, Course, Controls and a 120 Hz step. Feed it a height sampler, bounds, rails and pads in metres. Accumulate seconds from the host update. Pass `crouch` while held and pulse `jump` for one step on release. Call `cancelJump()` on interruption. Copy **src/motion.ts**, **src/rails.ts** and **src/terrain.ts** alongside the controller for motion, contact and prediction. The landing callback receives move and base points. The controller has no browser, rendering or scoring imports.
+- **src/skate.ts** exports Rider, Course, Controls and a 120 Hz step. Feed it a height sampler, bounds, rails and pads in metres. Accumulate seconds from the host update. Pass `crouch` while held and pulse `jump` for one step on release. Call `cancelJump()` on interruption. Copy **src/motion.ts**, **src/box-slide.ts**, **src/rails.ts** and **src/terrain.ts** alongside the controller for motion, contact and prediction. The landing callback receives move and base points. The controller has no browser, rendering or scoring imports.
 - **src/course.ts** supplies the park. Rendering and simulation share the same banks and heights. The original height field is the base layer. Optional `Course.surfaces` supplies floor and swept capsule queries for stacked surfaces. The optional spine describes two adjacent bowls centered at opposite X offsets of one radius. They share a lip at X = 0.
-- **src/rails.ts** accepts the original straight rails or an ordered list of world-space `points` with x, y and z coordinates. Each pair needs horizontal separation. Static path lengths and tangents are cached by rail identity. Use a new object when replacing a path. Landing assistance preserves along-rail velocity, checks the flight and 1.5 m of runout, then checks again within 0.25 seconds of contact. A hard turn cancels the catch.
+- **src/rails.ts** accepts the original straight rails or an ordered list of world-space `points` with x, y and z coordinates. Each pair needs horizontal separation. Static path lengths and tangents are cached by rail identity. Use a new object when replacing a path. Landing assistance preserves along-rail velocity, checks the flight and 1.5 m of runout, then checks again within 0.25 seconds of contact. Independent contact tests can recover a missed prediction. See the [rail tests](tests/rail-feel.test.mjs).
 - **src/mesh.ts** implements those queries using a static Three.js triangle mesh and `three-mesh-bvh`. Pass a world-space BufferGeometry to `new MeshSurfaces(geometry)` once and attach it to the course. Use outward-facing triangles, including sides and a bottom for solid decks. The rider uses upward faces within 60° of level for support. Its fourth constructor argument selects the starting elevation when multiple floors overlap. **src/bridge.ts** supplies the playable example.
+- **src/rails.ts** also exports Cable. Create one per span per run. Advance each cable by one fixed step before ticking the rider. Pass the same objects to the renderer. A powered polyline uses `drive` with a start distance, target speed and acceleration. See [advanced line tests](tests/advanced-lines.test.mjs).
 - **src/terrain.ts** samples the center and four corners of the board, tracks slope changes and predicts touchdown. Mesh walls and ceilings use an upright capsule with a 0.22 m radius, extending from 0.15 m to 1.95 m above the board. This clearance fits the Tideline avatar. The base sampler still represents continuous rideable terrain. Use mesh colliders for walls and overhangs.
 - **src/tricks.ts** owns the optional scoring rules. Use `new Run(spawn, true)` for a trick session. A standalone host can pass `session.landed` to the rider and call `session.tick(rider, input)` once after each physics step. Its return value is the newly banked score. Render `session.pose` separately from the camera.
 - **src/main.ts** creates the IWSDK World, registers SkateSystem, polls input and drives the chase camera or XR origin. Keep built-in locomotion off while this system owns movement. **src/run.ts** handles arcade rules independently.
