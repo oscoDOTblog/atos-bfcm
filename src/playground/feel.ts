@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { Cable } from '../rails.ts'
+import { Cable, type Rail } from '../rails.ts'
 import type { Rider } from '../skate.ts'
 import type { Cue, Track } from './simulation.ts'
 
@@ -199,8 +199,14 @@ export function sounds() {
     get enabled() {
       return enabled
     },
-    // Called every frame with the shown rider. Silent while paused.
-    update(r: Rider, track: Track, active: boolean) {
+    // Called every frame with the shown rider. Silent while paused. A host
+    // with its own grind sound passes grinds = false.
+    update(
+      r: Rider,
+      active: boolean,
+      concrete: (rail: Rail) => boolean = () => false,
+      grinds = true,
+    ) {
       if (!ctx || !wheels || !grind) return
       const now = ctx.currentTime
       const rolling = active && !r.air && !r.rail && r.speed > 0.3
@@ -210,16 +216,17 @@ export function sounds() {
         now,
         0.04,
       )
-      const rail = active && r.rail && !(r.rail instanceof Cable) && r.speed > 0.5 ? r.rail : null
-      const concrete = !!rail && track.concrete.has(rail)
-      grind.filter.type = concrete ? 'lowpass' : 'bandpass'
+      const rail =
+        grinds && active && r.rail && !(r.rail instanceof Cable) && r.speed > 0.5 ? r.rail : null
+      const stone = !!rail && concrete(rail)
+      grind.filter.type = stone ? 'lowpass' : 'bandpass'
       grind.filter.frequency.setTargetAtTime(
-        concrete ? 320 + r.speed * 35 : 700 + r.speed * 105,
+        stone ? 320 + r.speed * 35 : 700 + r.speed * 105,
         now,
         0.04,
       )
       grind.gain.gain.setTargetAtTime(
-        rail ? Math.min(concrete ? 0.3 : 0.16, r.speed * (concrete ? 0.03 : 0.013)) : 0,
+        rail ? Math.min(stone ? 0.3 : 0.16, r.speed * (stone ? 0.03 : 0.013)) : 0,
         now,
         0.025,
       )

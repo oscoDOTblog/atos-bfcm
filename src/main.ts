@@ -24,11 +24,19 @@ import { buildPark } from './park.ts'
 import { Cable } from './rails.ts'
 import { drawCables, railFeedback, grindSound } from './rail-feedback.ts'
 import { connect } from './peers.ts'
+import { sounds } from './playground/feel.ts'
 
 const el = (id: string) => document.getElementById(id)!
 const menu = el('menu') as HTMLDialogElement
 let lab: ReturnType<typeof import('./ride-lab.ts').mountLab> | undefined
-let run = new Run(),
+// 3A.18: opt in to the Flow rider with ?flow or the pause menu.
+let flow = false
+try {
+  flow = localStorage.getItem('pier-flow') === '1'
+} catch {}
+if (new URLSearchParams(location.search).has('flow')) flow = true
+const feel = sounds()
+let run = new Run(spawn, false, flow),
   audio: AudioContext | undefined,
   scrape: ReturnType<typeof grindSound> | undefined,
   muted = false
@@ -41,9 +49,16 @@ let queued = false,
   heldTrigger: XRInputSource | undefined,
   elapsed = 0,
   best = 0
-try {
-  best = Number(localStorage.getItem('pier-best')) || 0
-} catch {}
+// Flow changes the physics, so its timed best is kept separately.
+const bestKey = () => (flow ? 'pier-best-flow' : 'pier-best')
+function loadBest() {
+  try {
+    best = Number(localStorage.getItem(bestKey())) || 0
+  } catch {
+    best = 0
+  }
+}
+loadBest()
 const keys = new Set<string>()
 const frontTap = new BalanceTap(),
   rearTap = new BalanceTap()
@@ -55,6 +70,7 @@ const unlock = () => {
   if (!muted && window.AudioContext) {
     audio ??= new AudioContext()
     if (audio.state === 'suspended') void audio.resume()
+    if (flow) feel.unlock()
   }
 }
 function note(hz: number) {
@@ -85,12 +101,13 @@ function release() {
 }
 function restart(timed: boolean, start = spawn, tricks = false) {
   release()
-  run = new Run(start, tricks)
+  run = new Run(start, tricks, flow)
   run.timed = timed
   run.sound = note
   elapsed = 0
   el('hud').classList.toggle('tricks', tricks)
-  el('mode').textContent = tricks ? 'TRICK SESSION' : timed ? 'SCORE ATTACK' : 'FREE SKATE'
+  el('mode').textContent =
+    (tricks ? 'TRICK SESSION' : timed ? 'SCORE ATTACK' : 'FREE SKATE') + (flow ? ' · FLOW' : '')
   menu.close()
 }
 function pause() {
@@ -129,12 +146,30 @@ el('lines').onclick = () => restart(false, lineSpawn, !!run.tricks)
 el('bowls').onclick = () => restart(false, bowlSpawn, !!run.tricks)
 el('coping').onclick = () => restart(false, copingSpawn, !!run.tricks)
 el('wall').onclick = () => restart(false, wallSpawn, !!run.tricks)
+function flowLabel() {
+  el('flowRider').textContent = 'Flow rider · ' + (flow ? 'On' : 'Off')
+  el('flowRider').setAttribute('aria-pressed', String(flow))
+  // Flow takes off on the press. Holding only adds height.
+  el('jumpHint').textContent = flow ? 'Jump' : 'Hold & release'
+}
+flowLabel()
+el('flowRider').onclick = () => {
+  flow = !flow
+  try {
+    localStorage.setItem('pier-flow', flow ? '1' : '0')
+  } catch {}
+  loadBest()
+  flowLabel()
+  unlock()
+  restart(false, run.start, !!run.tricks)
+}
 el('recover').onclick = () => {
   run.recover()
   menu.close()
 }
 el('sound').onclick = () => {
   muted = !muted
+  feel.enabled = !muted
   el('sound').classList.toggle('off', muted)
   unlock()
   note(520)
@@ -407,7 +442,7 @@ async function start() {
         if (run.finished) {
           best = Math.max(best, run.score)
           try {
-            localStorage.setItem('pier-best', String(best))
+            localStorage.setItem(bestKey(), String(best))
           } catch {}
           pause()
         }
@@ -428,6 +463,11 @@ async function start() {
         !menu.open &&
         !document.hidden
       scrape?.(scraping ? r.speed : 0)
+      // Flow adds wheel roll and landing, boost and revert cues. The pier
+      // keeps its own grind sound.
+      const cues = run.cues.list.splice(0)
+      if (flow && !muted) for (const cue of cues) if (cue.kind !== 'catch') feel.cue(cue)
+      feel.update(r, flow && !muted && !menu.open && !document.hidden && !inVR, undefined, false)
       lab?.frame(!!scrape && !!scraping && r.speed > 0)
       const blend = lab?.classic ? r.settle(0.25) : r.railBlend,
         offset = r.railOffset

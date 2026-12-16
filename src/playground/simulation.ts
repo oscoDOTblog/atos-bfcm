@@ -1,5 +1,6 @@
 import { Rider, step, type Controls, type Course, type RailAssist } from '../skate.ts'
 import type { Rail } from '../rails.ts'
+import { Cues, flowAssist } from '../cues.ts'
 
 export const layouts = [
   'Straight',
@@ -18,7 +19,7 @@ export interface Setup extends RailAssist {
   speed: number
   offset: number
 }
-export const defaults: Setup = { speed: 8, offset: 0.6, radius: 1.25, strength: 0.85, flow: true }
+export const defaults: Setup = { speed: 8, offset: 0.6, ...flowAssist }
 // A raised start deck, drawn by the view and used as ground height.
 export interface Deck {
   x: number
@@ -40,12 +41,7 @@ export interface Track extends Course {
   concrete: Set<Rail>
 }
 
-// Presentation cues raised by the simulation, drained by the page.
-export type Cue =
-  | { kind: 'land'; impact: number; clean: boolean }
-  | { kind: 'catch'; concrete: boolean }
-  | { kind: 'boost' }
-  | { kind: 'revert' }
+export type { Cue } from '../cues.ts'
 
 // 3A.16 sandbox. Full-width quarter pipes close both ends of the plaza.
 const qp = { radius: 3.5, height: 2, start: 22 }
@@ -248,9 +244,13 @@ export class Trial {
   laps = 0
   // Ticks spent rolling on the ground since the first catch.
   grounded = 0
-  // Landings of at least 0.3 s with no twist to correct and a soft impact.
-  clean = 0
-  cues: Cue[] = []
+  private feel = new Cues()
+  get cues() {
+    return this.feel.list
+  }
+  get clean() {
+    return this.feel.clean
+  }
   private pulsed = false
 
   constructor(track: Track, setup: Setup, experimental: boolean) {
@@ -262,21 +262,9 @@ export class Trial {
   advance(input: Controls) {
     const r = this.rider
     const previous = r.rail
-    const flight = r.air,
-      boosts = r.boosts,
-      reverts = r.reverts
+    this.feel.before(r)
     r.tick(this.track, input, () => {})
-    if (r.boosts > boosts) this.cues.push({ kind: 'boost' })
-    if (r.reverts > reverts) this.cues.push({ kind: 'revert' })
-    if (flight && !r.air) {
-      if (r.rail) this.cues.push({ kind: 'catch', concrete: this.track.concrete.has(r.rail) })
-      else {
-        const clean = flight >= 0.3 && !r.landingTwist && r.compression < 0.75
-        if (clean) this.clean++
-        this.cues.push({ kind: 'land', impact: r.compression, clean })
-      }
-    }
-    if (this.cues.length > 32) this.cues.splice(0, this.cues.length - 32)
+    this.feel.after(r, (rail) => this.track.concrete.has(rail))
     // Flow grinds on a square stance. Broadside slides keep the higher drag.
     if (r.assist?.flow) r.grinding = r.railStance === '50-50'
     if (previous !== r.rail) {

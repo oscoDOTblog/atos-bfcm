@@ -43,6 +43,10 @@ Steel rails throw orange sparks and ledges throw a few grey ones. Above 9 m/s, t
 
 See [playground tests](tests/playground.test.mjs), [flow tests](tests/flow.test.mjs), [sandbox tests](tests/sandbox.test.mjs), [feel tests](tests/feel.test.mjs) and [the rollout plan](docs/roadmap.md).
 
+## Flow rider on the pier · 3A.18
+
+Open **Pause → Flow rider** or add `?flow` to the URL to skate Sunset Pier with the playground's Flow rider. The choice is remembered in this browser. Flow brings press-to-jump, fall-line carving and reverts on the banks and bowls, grind boosts, softer landings, and wheel, landing and boost sounds. The mode label shows **· FLOW**. Score attack keeps a separate timed best for Flow runs, so classic bests stay comparable. Holding Ride takes the same rail lines from every practice start in both modes.
+
 ## Play
 
 Use Node 22.18+ and WebGL 2.

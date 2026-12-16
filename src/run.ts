@@ -3,6 +3,7 @@ import { pier, spawn, tokens } from './course.ts'
 import { floorAt } from './terrain.ts'
 import { Cable, type Rail } from './rails.ts'
 import { Rider, step, type Controls } from './skate.ts'
+import { Cues, flowAssist } from './cues.ts'
 
 export class Run {
   rider: Rider
@@ -18,11 +19,16 @@ export class Run {
   private anchor = { x: 0, z: 0 }
 
   tricks?: TrickSession
-  constructor(start = spawn, tricks = false) {
+  // 3A.18: the playground's Flow rider, opt-in on the pier.
+  readonly flow: boolean
+  readonly cues = new Cues()
+  constructor(start = spawn, tricks = false, flow = false) {
     if (tricks) this.tricks = new TrickSession()
     this.start = start
+    this.flow = flow
     this.rider = new Rider(pier, start.x, start.z)
     this.rider.yaw = start.yaw
+    if (flow) this.rider.assist = { ...flowAssist }
     this.safe = { ...start, y: this.rider.y }
   }
 
@@ -63,6 +69,7 @@ export class Run {
     const { x, y, z, yaw } = this.safe
     this.rider = new Rider(pier, x, z, y)
     this.rider.yaw = yaw
+    if (this.flow) this.rider.assist = { ...flowAssist }
     // A held push should carry us past the obstruction on the next attempt.
     if (blocked) {
       for (let i = 0; i < 12; i++) {
@@ -144,7 +151,11 @@ export class Run {
     if (input.jump && !r.air) this.sound(185)
     for (const cable of this.cables) cable.advance(step)
     const prior = r.rail
+    this.cues.before(r)
     r.tick(this.track, input, this.tricks?.landed ?? this.award)
+    this.cues.after(r)
+    // Trick sessions choose grind or slide drag themselves.
+    if (this.flow && !this.tricks) r.grinding = r.railStance === '50-50'
     if (r.rail instanceof Cable) {
       if (r.rail !== prior) {
         this.linkedCables = !!this.firstCable && this.firstCable !== r.rail

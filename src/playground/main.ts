@@ -270,7 +270,7 @@ function loop(now: number) {
     refresh = false
     draw(dt)
   }
-  audio.update(runs[mode].rider, track, active && !document.hidden)
+  audio.update(runs[mode].rider, active && !document.hidden, (rail) => track.concrete.has(rail))
   requestAnimationFrame(loop)
 }
 reset()
