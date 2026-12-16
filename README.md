@@ -4,7 +4,7 @@ An original arcade skatepark for browser and experimental WebXR play. Built with
 
 ![A skater at the starting line on Sunset Pier](docs/sunset-pier.jpg)
 
-[Phase roadmap](docs/roadmap.md) · [Skating changes and replay lab](docs/physics-v2.md) · [Mechanics audit](docs/rail-feel.md) · [Physics and gameplay analysis](docs/BFCM-physics-and-gameplay.md) · [Tuning and test cases](docs/BFCM-tuning.json)
+[Phase roadmap](docs/roadmap.md) · [Original mode](docs/original-mode.md) · [Skating changes and replay lab](docs/physics-v2.md) · [Mechanics audit](docs/rail-feel.md) · [Physics and gameplay analysis](docs/BFCM-physics-and-gameplay.md) · [Tuning and test cases](docs/BFCM-tuning.json)
 
 ## Rail playground
 
@@ -46,6 +46,10 @@ See [playground tests](tests/playground.test.mjs), [flow tests](tests/flow.test.
 ## Flow rider on the pier · 3A.18
 
 Open **Pause → Flow rider** or add `?flow` to the URL to skate Sunset Pier with the playground's Flow rider. The choice is remembered in this browser. Flow brings press-to-jump, fall-line carving and reverts on the banks and bowls, grind boosts, softer landings, and wheel, landing and boost sounds. The mode label shows **· FLOW**. Score attack keeps a separate timed best for Flow runs, so classic bests stay comparable. Holding Ride takes the same rail lines from every practice start in both modes.
+
+## Original mode · 3A.19
+
+Open **Pause → New original mode** or add `?original` to the URL. One jump button does everything. Each jump rolls a flip, big air adds grabs and somersaults, the angle of the board decides the grind, and A / D only spin you in the air. All points go into one combo. The rider starts off the board, so push to step on. Practice starts keep the mode. At Rail gap you need to jump for the first rail. See [what matches the reference and what doesn't](docs/original-mode.md).
 
 ## Play
 

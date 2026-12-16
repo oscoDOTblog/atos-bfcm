@@ -10,6 +10,9 @@ import {
   coast,
   gravity,
   popSpeed,
+  stepOn,
+  stepOnEnd,
+  stepOnRoll,
   tuck,
 } from './motion.ts'
 import {
@@ -68,8 +71,46 @@ export type RailAssist = { radius: number; strength: number; flow?: boolean }
 // Seconds before a rail end where a pop earns a grind boost.
 export const boostWindow = 0.3
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+const ease = (from: number, to: number, x: number) => {
+  const t = clamp((x - from) / (to - from))
+  return t * t * (3 - 2 * t)
+}
+// How the current flight began. Original mode picks automatic tricks from it.
+export type Takeoff = 'roll' | 'ollie' | 'ramp' | 'vert' | 'spine' | 'rail' | 'drive'
+// How the deck met a rail. Angles and offsets are relative to rail travel.
+export type DeckContact = { angle: number; offset: number; assisted: boolean; hop: boolean }
+// Original mode rests off the board below this speed while braking.
+const standSpeed = 1.12
+const standSlope = Math.cos((29.8 * Math.PI) / 180)
 
 export class Rider {
+  // Rules measured from the reference game, for Original mode. Steering only
+  // spins the board in flight, raised rails need a jump, slopes turn the board
+  // and the rider tracks switch and standing. See original.ts for tricks.
+  original = false
+  fakie = false
+  standing = false
+  // The session rolls the next box stance and holds spin during somersaults.
+  boxMove?: BoxMove
+  spinLocked = false
+  dark = false
+  pops = 0
+  // Set on every catch. The session clears it once it has picked a stance.
+  newRail = false
+  takeoff: Takeoff = 'roll'
+  // The takeoff forecast ends at a wall, and how far below takeoff it lands.
+  blocked = false
+  drop = 0
+  deck: DeckContact = { angle: 0, offset: 0, assisted: false, hop: false }
+  // Rotation from steering alone. boardSpin also holds the board's heading
+  // while rail assistance bends the flight path underneath it.
+  turned = 0
+  private input = 0
+  private railMiss = 0
+  private rest = 0
+  private tricking = false
+  private sinceLanding = Infinity
+  private stepTime = Infinity
   assist?: RailAssist
   x: number
   y: number
@@ -215,7 +256,35 @@ export class Rider {
     this.held = this.buffered = this.bufferedHold = 0
   }
 
+  // Rotation expected before contact if the player keeps steering.
+  spinAhead(seconds: number) {
+    const rate = this.spinKey()
+    const response = this.railFlight ? 30 : 10
+    return (
+      rate * seconds + ((this.spinRate - rate) * (1 - Math.exp(-response * seconds))) / response
+    )
+  }
+  get steering() {
+    return this.input
+  }
+  // Where the deck would meet the planned rail after the given time.
+  deckAhead(time: number): DeckContact {
+    const plan = this.approach!
+    const line = atDistance(plan.rail, plan.distance, plan.sign).yaw
+    return {
+      angle: wrap(this.yaw + this.boardSpin + this.spinAhead(time) - line),
+      offset: this.railMiss,
+      assisted: true,
+      hop: this.railFlight,
+    }
+  }
+  private spinKey() {
+    if (this.spinLocked) return 0
+    return (Math.sign(this.input) * Math.abs(this.input) ** 1.5 * 420 * Math.PI) / 180
+  }
+
   private aim(track: Course, target?: Rail, lift = false) {
+    const heading = this.yaw
     const vx = this.speed * Math.sin(this.yaw),
       vz = -this.speed * Math.cos(this.yaw)
     const assist = this.assist
@@ -249,7 +318,9 @@ export class Rider {
       const z = assist ? vz + (plan.vz - vz) * weight : plan.vz
       this.yaw = Math.atan2(x, -z)
       this.speed = Math.hypot(x, z)
+      if (this.original) this.boardSpin -= wrap(this.yaw - heading)
     }
+    if (!target) this.railMiss = plan?.miss ?? 0
     return plan ?? predict(track, this.x, this.y, this.z, vx, this.vy, vz)
   }
 
@@ -305,7 +376,7 @@ export class Rider {
     if (this.assist) return this.followFlight(track, turn, this.assist)
     // Count continuous time in one direction. Two opposite corrections
     // should not add up to a deliberate exit.
-    const side = Math.abs(turn) > 0.6 ? Math.sign(turn) : 0
+    const side = Math.abs(turn) > 0.6 && !this.original ? Math.sign(turn) : 0
     this.steerOut = side * (Math.max(0, side * this.steerOut) + step)
     if (!this.skipCatch && Math.abs(this.steerOut) + 1e-9 >= 0.1) {
       this.skipCatch = true
@@ -313,7 +384,7 @@ export class Rider {
       this.predictionAge = Infinity
     }
     if (!this.approach) this.locked = false
-    if (!this.locked) this.yaw += this.lean * 1.15 * step
+    if (!this.locked && !this.original) this.yaw += this.lean * 1.15 * step
     if (this.approach && !this.locked && this.approach.time <= 0.25) {
       this.duration = this.air + (this.aim(track, this.approach.rail)?.time ?? 3)
       this.locked = !!this.approach
@@ -332,9 +403,13 @@ export class Rider {
     this.steerOut = this.touchdown = this.landingTwist = 0
     this.skipCatch = false
     this.railFlight = this.recentRail > 0.49
+    this.takeoff = this.railFlight ? 'rail' : 'roll'
+    this.turned = 0
     this.takeoffY = this.highY = this.y
     const forecast = this.aim(track, undefined, lift)
     this.duration = forecast?.time ?? 3
+    this.blocked = !!forecast && 'blocked' in forecast && forecast.blocked
+    this.drop = forecast && 'y' in forecast ? this.y - forecast.y : 0
     this.riseSpeed = Math.max(0, this.vy)
     this.locked = !!this.approach && this.approach.time <= 0.25
     this.move =
@@ -351,7 +426,30 @@ export class Rider {
     return forecast && 'blocked' in forecast && !forecast.blocked ? forecast : undefined
   }
 
+  // Original: carry the climb of the slope or rail into the jump and push
+  // off along the surface normal.
+  private spring(track: Course, scale = 1) {
+    const offRail = this.recentRail > 0.49
+    const surface =
+      offRail || this.air ? undefined : contact(track, this.x, this.y, this.z, this.yaw)
+    const pitch = surface?.pitch ?? (offRail ? this.pitch : 0)
+    const impulse = popSpeed(this.bufferedHold, this.recentRail > 0) * scale
+    const speed = this.speed
+    const lift =
+      (this.air ? this.vy : speed * Math.sin(pitch)) + impulse * (surface ? Math.cos(pitch) : 1)
+    this.speed = Math.max(0, speed * Math.cos(pitch) - (surface ? impulse * Math.sin(pitch) : 0))
+    this.buffered = 0
+    const landing = this.launch(track, scale < 1 ? Math.max(impulse, lift) : lift, false, true)
+    const up = surface ? Math.cos(surface.pitch) * Math.cos(surface.roll) : 1
+    if (!this.railFlight)
+      this.takeoff = up >= 0.9 ? 'ollie' : up >= 0.7 || lift <= 1.5 ? 'ramp' : 'vert'
+    this.popped = true
+    this.pops++
+    return landing
+  }
+
   private pop(track: Course, incline = 0) {
+    if (this.original) return this.spring(track)
     const impulse = popSpeed(this.bufferedHold, this.recentRail > 0)
     this.buffered = 0
     const landing = this.launch(
@@ -373,11 +471,17 @@ export class Rider {
     const target = input.cruise ? this.cruise.target : 0
     if (brake || this.speed < 1.5 || this.speed > target)
       this.speed = coast(this.speed, step, brake, this.crouch, clamp(this.boost / 1.5))
+    if (brake) this.stepTime = Infinity
+    const stepping = this.stepTime < stepOnRoll
+    if (stepping) {
+      this.speed = stepOn(this.speed, this.stepTime, step)
+      this.stepTime += step
+    }
     this.speed = this.pushes.advance(
       this.speed,
       input.push,
       step,
-      brake || !!input.crouch,
+      brake || !!input.crouch || stepping || this.standing,
       target || 15,
     )
     this.onPad =
@@ -392,6 +496,7 @@ export class Rider {
       !input.manual &&
       !input.noseManual &&
       this.held >= 0.25 &&
+      this.stepTime >= stepOnEnd &&
       Math.abs(incline) <= Math.sqrt(3)
     )
       this.speed = tuck(this.speed, step)
@@ -404,7 +509,7 @@ export class Rider {
         this.speed > 1.5 &&
         onBox(track.slideBox, hit.x, hit.y, hit.z)
       ) {
-        this.box = new BoxSlide(input)
+        this.box = new BoxSlide(input, this.boxMove)
         this.move = null
       }
     } else if (pitch > 0.1 && this.speed > 6.5) {
@@ -429,6 +534,7 @@ export class Rider {
         ) {
           this.speed = forward
           this.launch(track, lift, true)
+          this.takeoff = 'spine'
           this.spine = true
           return pitch
         }
@@ -449,6 +555,7 @@ export class Rider {
         const lift = this.speed * Math.sin(incoming)
         this.speed *= Math.cos(incoming)
         this.launch(track, lift, true)
+        if (Math.cos(incoming) < 0.7 && lift > 1.5) this.takeoff = 'vert'
       }
     }
     return pitch
@@ -562,7 +669,9 @@ export class Rider {
             this.planted = true
             this.wallTime = 0.15
             this.speed *= 0.8
+            const before = this.yaw
             this.yaw = Math.atan2(vx - 2 * into * nx, -vz + 2 * into * nz)
+            if (this.original) this.leaveWall(before + this.boardSpin)
             this.vy = Math.max(0, this.vy)
             this.move = null
           } else {
@@ -694,6 +803,91 @@ export class Rider {
     }
   }
 
+  // Original: at low speed the board swings to the fall line, and a slow climb
+  // on a steep wall peels along it. A stall facing uphill rolls back switch.
+  private followSlope(track: Course) {
+    const e = 0.1,
+      ceiling = this.y + 0.3
+    const center = floorAt(track, this.x, this.z, ceiling)
+    const sample = (x: number, z: number) => {
+      const h = floorAt(track, this.x + x, this.z + z, ceiling)
+      return Math.abs(h - center) > 0.25 ? center : h
+    }
+    const gx = (sample(e, 0) - sample(-e, 0)) / (2 * e)
+    const gz = (sample(0, e) - sample(0, -e)) / (2 * e)
+    const grade = Math.hypot(gx, gz)
+    if (grade < 0.1) return
+    const slope = (Math.atan(grade) * 180) / Math.PI
+    const toward = (target: number, rate: number) => {
+      const limit = ((rate * Math.PI) / 180) * step
+      this.yaw += clamp(wrap(target - this.yaw), -limit, limit)
+    }
+    const uphill = Math.atan2(gx, -gz)
+    const climb = Math.cos(this.yaw - uphill)
+    if (this.speed < 0.3 && climb * grade > 0.12) {
+      this.yaw += Math.PI
+      this.speed = 0.3
+      this.fakie = !this.fakie
+      this.reverts++
+      return
+    }
+    toward(
+      climb > 0 ? uphill : uphill + Math.PI,
+      90 * ease(15, 45, slope) * (1 - ease(0, 6, this.speed)) * (1 - clamp(Math.abs(this.lean))),
+    )
+    const across = Math.sin(this.yaw - uphill)
+    if (climb > 0 && Math.abs(across) > 0.02)
+      toward(
+        uphill + (Math.sign(across) * Math.PI) / 2,
+        150 * ease(30, 60, slope) * (1 - ease(0, 4, this.speed)) * clamp(2.5 * Math.abs(across)),
+      )
+  }
+
+  // Original: steering turns the board around to face the way out, which counts
+  // as a spin. Without steering, a square wallplant rolls away switch.
+  private leaveWall(heading: number) {
+    const steering = Math.abs(this.input) > 0.05
+    const switched = !steering && Math.cos(this.yaw - heading) < 0
+    if (switched) this.fakie = !this.fakie
+    let turn = wrap(this.yaw + (switched ? Math.PI : 0) - heading)
+    if (steering && Math.abs(turn) > (150 * Math.PI) / 180 && turn * this.input < 0)
+      turn += Math.sign(this.input) * 2 * Math.PI
+    this.turned += turn
+    this.boardSpin = 0
+  }
+
+  // Original: resting or braking to a stop puts a foot down. Push runs back
+  // onto the board. A jump from here is a standing trick.
+  private trackStanding(track: Course, input: Controls) {
+    this.sinceLanding += step
+    const surface = contact(track, this.x, this.y, this.z, this.yaw)
+    const level = Math.cos(surface.pitch) * Math.cos(surface.roll) >= standSlope
+    if (input.push > 0 || this.speed > standSpeed) this.tricking = false
+    if (this.standing) {
+      if (input.push > 0 || !level) {
+        this.standing = false
+        if (input.push > 0) this.stepTime = 0
+      } else if (this.buffered) {
+        this.standing = false
+        this.tricking = true
+        this.bufferedHold = 0
+      } else this.speed = Math.max(0, this.speed - 3 * step)
+      return
+    }
+    const still = !input.push && !input.crouch && this.speed <= (this.tricking ? standSpeed : 0.15)
+    this.rest = still ? this.rest + step : 0
+    if (
+      level &&
+      !this.buffered &&
+      this.sinceLanding >= 0.4 &&
+      ((input.push < 0 && this.speed <= standSpeed) || this.rest >= (this.tricking ? 0.15 : 0.5))
+    ) {
+      this.standing = true
+      this.tricking = false
+      this.rest = 0
+    }
+  }
+
   private clearRim() {
     this.rimState = null
     this.inwardTime = this.rimTime = 0
@@ -786,12 +980,35 @@ export class Rider {
       const kick = (side ?? 1) * (stall ? 1.5 : side === inward ? 2.4 : 3)
       if (rail instanceof Cable)
         rail.kick(this.x, this.z, Math.cos(this.yaw) * kick, Math.sin(this.yaw) * kick, false)
-      this.yaw += Math.atan2(kick, this.speed)
+      const turned = Math.atan2(kick, this.speed)
+      this.yaw += turned
+      if (this.original) this.boardSpin = -turned
       this.speed = Math.hypot(kick, this.speed)
     }
     this.rail = null
-    if (stall) this.launch(track, popSpeed(0, true) * 0.5)
+    if (stall && this.original) this.spring(track, 0.5)
+    else if (stall) this.launch(track, popSpeed(0, true) * 0.5)
     else this.pop(track)
+  }
+
+  // Original: running out of rail pops a quarter-height hop. A powered rail
+  // throws a full one, and coping turns the rider into the bowl.
+  private runOff(track: Course, rail: Rail, drive: boolean) {
+    this.bufferedHold = this.held
+    if (drive) {
+      this.chargeSpent = this.held > 0
+      this.held = 0
+      this.spring(track)
+      this.takeoff = 'drive'
+      return
+    }
+    const coping = 'coping' in rail && rail.coping
+    const side = coping
+      ? lipFace(track, { x: this.x, y: this.y, z: this.z, yaw: this.yaw })?.side
+      : undefined
+    if (side) this.yaw += (side * 35 * Math.PI) / 180
+    if (this.railAge >= 0.2 || this.dark) this.spring(track, 0.5)
+    else this.launch(track, this.speed * Math.sin(this.pitch))
   }
 
   private slide(track: Course, brake: boolean, turn: number, land: Award) {
@@ -805,7 +1022,8 @@ export class Rider {
         ? rail.drive
         : null
     const grade = railGravity * Math.sin(pose.pitch)
-    const drag = this.grinding ? 0.25 : 1.2
+    const coping = 'coping' in rail && !!rail.coping
+    const drag = this.original && coping ? 2 : this.grinding ? 0.25 : 1.2
     const prior = this.speed
     this.speed = Math.max(0, this.speed - (drag + grade + (brake ? 12 : 0)) * step)
     if (!brake && drive) {
@@ -817,13 +1035,14 @@ export class Rider {
       this.speed += clamp(rail.pace - this.speed, -20 * step, 20 * step)
     }
     if (this.speed > 22) this.speed = Math.max(22, this.speed - 20 * step)
-    if ('coping' in rail && rail.coping) {
+    if (coping) {
       this.followRim(track, turn, brake)
       if (!this.rail || this.hanging) return
     }
     if (this.speed < 0.25 && grade > railGravity * 0.05 && !brake) {
       this.sign *= -1
       this.speed = 0.25
+      if (this.original) this.fakie = !this.fakie
     } else if (
       !this.tipping &&
       this.speed < 1.5 &&
@@ -887,7 +1106,8 @@ export class Rider {
       this.clearRim()
       this.ignoredRail = rail
       this.rail = null
-      if (drive && !brake) {
+      if (this.original) this.runOff(track, rail, !!drive && !brake)
+      else if (drive && !brake) {
         this.bufferedHold = this.held
         this.chargeSpent = this.held > 0
         this.held = 0
@@ -928,7 +1148,7 @@ export class Rider {
     return best
   }
 
-  private latch(hit: RailContact) {
+  private latch(hit: RailContact, planned = false) {
     const { rail, distance, sign } = hit
     const p = atDistance(rail, distance, sign)
     // The deck can land square, broadside or on a tip. Keep the
@@ -952,13 +1172,23 @@ export class Rider {
         -this.speed * Math.cos(this.yaw),
         true,
       )
+    const turn = wrap(boardAngle)
+    this.deck = {
+      angle: turn,
+      offset: planned ? this.railMiss : lateral,
+      assisted: planned,
+      hop: this.railFlight,
+    }
+    this.newRail = true
+    const switched = this.original && Math.cos(turn) < 0
+    if (switched) this.fakie = !this.fakie
     this.landingTwist = 0
     this.rail = rail
     this.distance = distance
     this.sign = sign
     this.catchKind = hit.kind
     this.railAge = this.slideTime = this.touchdown = 0
-    const yaw = this.yaw - p.yaw + this.boardSpin
+    const yaw = boardAngle + (switched ? Math.PI : 0)
     this.railOffset = {
       x: this.x - p.x,
       y: this.y - p.y,
@@ -1002,7 +1232,7 @@ export class Rider {
         Math.abs(p.y - this.y) <= 0.25 &&
         visibleContact(track, this, p)
       ) {
-        this.latch({ ...plan, kind: 'air' })
+        this.latch({ ...plan, kind: 'air' }, true)
         return
       }
     }
@@ -1049,6 +1279,7 @@ export class Rider {
       if (!input.manual && !input.noseManual && !input.crouch && push !== input.push)
         input = { ...input, push }
     } else if (this.cruise.target) this.cruise = new Cruise()
+    this.input = clamp(input.turn, -1, 1)
     this.advance(track, input, land)
     if (!this.air || this.box) {
       this.boardSpin = this.spinRate = 0
@@ -1058,7 +1289,10 @@ export class Rider {
       if (input.spin) this.spinButton = true
       // A dedicated spin commits immediately. Steering feathers the rotation.
       const maxRate = (420 * Math.PI) / 180
-      if (this.spinButton) {
+      if (this.original) {
+        this.spinRate += (this.spinKey() - this.spinRate) * (1 - Math.exp(-step * response))
+        this.turned += this.spinRate * step
+      } else if (this.spinButton) {
         this.spinRate = input.spin ? (input.turn < 0 ? -maxRate : maxRate) : 0
       } else {
         this.spinRate +=
@@ -1124,6 +1358,7 @@ export class Rider {
       if (this.grace > 1e-9 && this.buffered > 0) this.pop(track)
       this.grace = Math.max(0, this.grace - step)
     } else {
+      if (this.original) this.trackStanding(track, input)
       if (this.groundCatch(track, input)) return
       this.touchdown = Math.max(0, this.touchdown - step)
       if (!this.touchdown) {
@@ -1141,7 +1376,9 @@ export class Rider {
         this.lean *
         Math.abs(steer) *
         carveRate(this.speed, this.carve, this.crouch) *
+        (this.standing ? 0.75 : 1) *
         step
+      if (this.original && !this.standing) this.followSlope(track)
       if (this.flow) this.fallLine(track)
       pitch = this.ride(track, input)
     }
@@ -1156,6 +1393,7 @@ export class Rider {
     if (!this.air) {
       this.y = ground
       if (
+        !this.original &&
         input.push >= 0 &&
         !this.skipCatch &&
         !this.recentRail &&
@@ -1221,6 +1459,13 @@ export class Rider {
         const tangent = this.speed * Math.cos(landing.pitch) + this.vy * Math.sin(landing.pitch)
         this.speed = Math.max(this.speed * 0.85, tangent)
         this.gripTime = 0
+        // A standing trick has no line of travel. The rider keeps the new heading.
+        if (this.original && this.speed < 0.3) {
+          this.yaw += this.boardSpin
+          this.boardSpin = 0
+        }
+        if (this.original && Math.cos(this.boardSpin) < 0) this.fakie = !this.fakie
+        this.sinceLanding = 0
         // A half turn is a valid switch landing. Correct only the residual angle.
         const error = this.boardSpin - Math.PI * Math.round(this.boardSpin / Math.PI)
         if (this.speed > 1 && Math.abs(error) > Math.PI / 60) {

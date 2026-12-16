@@ -1,4 +1,5 @@
-import { TrickSession } from './tricks.ts'
+import { TrickSession, type Session } from './tricks.ts'
+import { OriginalSession } from './original.ts'
 import { pier, spawn, tokens } from './course.ts'
 import { floorAt } from './terrain.ts'
 import { Cable, type Rail } from './rails.ts'
@@ -9,27 +10,40 @@ export class Run {
   rider: Rider
   private readonly track = {
     ...pier,
-    rails: pier.rails.map((r) => (r instanceof Cable ? new Cable(r.a, r.b, r.sag, r.pace) : r)),
+    rails: pier.rails.slice(),
   }
-  readonly cables = this.track.rails.filter((r): r is Cable => r instanceof Cable)
+  readonly cables: Cable[]
   readonly start: typeof spawn
 
   private safe: typeof spawn & { y: number }
   private stalled = 0
   private anchor = { x: 0, z: 0 }
 
-  tricks?: TrickSession
+  tricks?: Session
   // 3A.18: the playground's Flow rider, opt-in on the pier.
   readonly flow: boolean
   readonly cues = new Cues()
-  constructor(start = spawn, tricks = false, flow = false) {
-    if (tricks) this.tricks = new TrickSession()
+  // The reference game's controls and scoring. Takes priority over the others.
+  readonly original?: OriginalSession
+  constructor(start = spawn, tricks = false, flow = false, original = false, seed?: number) {
+    if (original) this.tricks = this.original = new OriginalSession(seed)
+    else if (tricks) this.tricks = new TrickSession()
     this.start = start
-    this.flow = flow
-    this.rider = new Rider(pier, start.x, start.z)
+    this.flow = flow && !original
+    this.track.rails = pier.rails.map((r) =>
+      r instanceof Cable ? new Cable(r.a, r.b, r.sag, original ? 9 : r.pace) : r,
+    )
+    this.cables = this.track.rails.filter((r): r is Cable => r instanceof Cable)
+    this.rider = this.spawnRider(start.x, start.z)
     this.rider.yaw = start.yaw
-    if (flow) this.rider.assist = { ...flowAssist }
     this.safe = { ...start, y: this.rider.y }
+  }
+
+  private spawnRider(x: number, z: number, y?: number) {
+    const rider = new Rider(pier, x, z, y)
+    if (this.flow) rider.assist = { ...flowAssist }
+    if (this.original) rider.original = rider.standing = true
+    return rider
   }
 
   railIndex(rail: Rail | null | undefined) {
@@ -63,13 +77,13 @@ export class Run {
   }
   recover(blocked = false) {
     if (this.finished) return
-    if (this.tricks) this.tricks = new TrickSession()
+    if (this.original) this.original.reset()
+    else if (this.tricks) this.tricks = new TrickSession()
     this.firstCable = undefined
     this.linkedCables = false
     const { x, y, z, yaw } = this.safe
-    this.rider = new Rider(pier, x, z, y)
+    this.rider = this.spawnRider(x, z, y)
     this.rider.yaw = yaw
-    if (this.flow) this.rider.assist = { ...flowAssist }
     // A held push should carry us past the obstruction on the next attempt.
     if (blocked) {
       for (let i = 0; i < 12; i++) {
@@ -151,6 +165,7 @@ export class Run {
     if (input.jump && !r.air) this.sound(185)
     for (const cable of this.cables) cable.advance(step)
     const prior = r.rail
+    if (this.tricks?.filter) input = this.tricks.filter(r, input)
     this.cues.before(r)
     r.tick(this.track, input, this.tricks?.landed ?? this.award)
     this.cues.after(r)
@@ -171,7 +186,8 @@ export class Run {
       if (bank) this.award('Banked', bank)
     }
     this.checkProgress(input)
-    if (r !== this.rider) return
+    // Sun chips belong to the arcade modes.
+    if (r !== this.rider || this.original) return
     tokens.forEach(([x, z], i) => {
       if (
         !this.collected.has(i) &&

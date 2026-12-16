@@ -194,6 +194,8 @@ export type Approach = {
   vy: number
   vx: number
   vz: number
+  // Uncorrected landing offset, positive to the right of travel along the rail.
+  miss: number
 }
 
 // Require usable runout across joins, including on the far side of a curve.
@@ -291,7 +293,7 @@ export function planRail(
       )
         continue
       if (!clearRunout(track, geometry, distance, sign)) continue
-      best = { rail, sign, distance, time, vx: ax, vz: az, vy: launch }
+      best = { rail, sign, distance, time, vx: ax, vz: az, vy: launch, miss: sign * miss }
       cost = rank
     }
   }

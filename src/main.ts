@@ -17,7 +17,7 @@ import {
 } from './course.ts'
 import { bridge } from './bridge.ts'
 import { contact } from './terrain.ts'
-import { bankDelay, spinPoints } from './tricks.ts'
+import { bankDelay, spinPoints, type TrickPose } from './tricks.ts'
 import { Run } from './run.ts'
 import { skater } from './avatar.ts'
 import { buildPark } from './park.ts'
@@ -35,8 +35,9 @@ try {
   flow = localStorage.getItem('pier-flow') === '1'
 } catch {}
 if (new URLSearchParams(location.search).has('flow')) flow = true
+type Mode = 'free' | 'trial' | 'tricks' | 'original'
 const feel = sounds()
-let run = new Run(spawn, false, flow),
+let run = new Run(spawn, false, flow, new URLSearchParams(location.search).has('original')),
   audio: AudioContext | undefined,
   scrape: ReturnType<typeof grindSound> | undefined,
   muted = false
@@ -70,7 +71,7 @@ const unlock = () => {
   if (!muted && window.AudioContext) {
     audio ??= new AudioContext()
     if (audio.state === 'suspended') void audio.resume()
-    if (flow) feel.unlock()
+    if (flow || run.original) feel.unlock()
   }
 }
 function note(hz: number) {
@@ -99,24 +100,50 @@ function release() {
   queued = pushTap = flipTap = latePress = exitTap = false
   document.querySelectorAll('.pressed').forEach((b) => b.classList.remove('pressed'))
 }
-function restart(timed: boolean, start = spawn, tricks = false) {
+function currentMode(): Mode {
+  return run.original ? 'original' : run.tricks ? 'tricks' : run.timed ? 'trial' : 'free'
+}
+// Practice starts are untimed. They keep the rules you are playing with.
+const practiceMode = () => (run.timed ? 'free' : currentMode())
+function showMode() {
+  const mode = currentMode()
+  const names = {
+    free: 'FREE SKATE',
+    trial: 'SCORE ATTACK',
+    tricks: 'TRICK SESSION',
+    original: 'ORIGINAL',
+  }
+  el('hud').classList.toggle('tricks', mode === 'tricks')
+  el('hud').classList.toggle('original', mode === 'original')
+  el('mode').textContent = names[mode] + (run.flow ? ' · FLOW' : '')
+  flowLabel()
+}
+function restart(mode: Mode, start = spawn, seed?: number) {
   release()
-  run = new Run(start, tricks, flow)
-  run.timed = timed
+  run = new Run(start, mode === 'tricks', flow, mode === 'original', seed)
+  run.timed = mode === 'trial'
   run.sound = note
   elapsed = 0
-  el('hud').classList.toggle('tricks', tricks)
-  el('mode').textContent =
-    (tricks ? 'TRICK SESSION' : timed ? 'SCORE ATTACK' : 'FREE SKATE') + (flow ? ' · FLOW' : '')
+  showMode()
+  unlock()
   menu.close()
 }
 function pause() {
   release()
   el('resume').hidden = el('recover').hidden = run.finished
   el('title').textContent = run.finished ? 'Time’s up!' : 'Paused'
-  el('tips').hidden = !!run.tricks
-  el('trickTips').hidden = !run.tricks
-  el('starts').textContent = run.tricks ? 'TRICK STARTS' : 'FREE SKATE STARTS'
+  const mode = practiceMode()
+  el('tips').hidden = mode !== 'free'
+  el('trickTips').hidden = mode !== 'tricks'
+  el('originalTips').hidden = mode !== 'original'
+  // Flow is a different rider. Original mode has its own rules.
+  el('flowRider').hidden = mode === 'original'
+  el('starts').textContent =
+    mode === 'original'
+      ? 'ORIGINAL STARTS'
+      : mode === 'tricks'
+        ? 'TRICK STARTS'
+        : 'FREE SKATE STARTS'
   el('result').textContent = run.tricks
     ? run.score.toLocaleString() +
       ' pts · ' +
@@ -135,33 +162,32 @@ menu.oncancel = (e) => {
 }
 el('pause').onclick = pause
 el('resume').onclick = () => menu.close()
-el('tricks').onclick = () => restart(false, spawn, true)
-el('trial').onclick = () => restart(true)
-el('free').onclick = () => restart(false)
-el('bridge').onclick = () => restart(false, bridgeSpawn, !!run.tricks)
-el('box').onclick = () => restart(false, boxSpawn, !!run.tricks)
-el('cables').onclick = () => restart(false, cableSpawn, !!run.tricks)
-el('roll').onclick = () => restart(false, rollSpawn, !!run.tricks)
-el('lines').onclick = () => restart(false, lineSpawn, !!run.tricks)
-el('bowls').onclick = () => restart(false, bowlSpawn, !!run.tricks)
-el('coping').onclick = () => restart(false, copingSpawn, !!run.tricks)
-el('wall').onclick = () => restart(false, wallSpawn, !!run.tricks)
+el('original').onclick = () => restart('original')
+el('tricks').onclick = () => restart('tricks')
+el('trial').onclick = () => restart('trial')
+el('free').onclick = () => restart('free')
+el('bridge').onclick = () => restart(practiceMode(), bridgeSpawn)
+el('box').onclick = () => restart(practiceMode(), boxSpawn)
+el('cables').onclick = () => restart(practiceMode(), cableSpawn)
+el('roll').onclick = () => restart(practiceMode(), rollSpawn)
+el('lines').onclick = () => restart(practiceMode(), lineSpawn)
+el('bowls').onclick = () => restart(practiceMode(), bowlSpawn)
+el('coping').onclick = () => restart(practiceMode(), copingSpawn)
+el('wall').onclick = () => restart(practiceMode(), wallSpawn)
 function flowLabel() {
   el('flowRider').textContent = 'Flow rider · ' + (flow ? 'On' : 'Off')
   el('flowRider').setAttribute('aria-pressed', String(flow))
   // Flow takes off on the press. Holding only adds height.
-  el('jumpHint').textContent = flow ? 'Jump' : 'Hold & release'
+  el('jumpHint').textContent = run.flow ? 'Jump' : 'Hold & release'
 }
-flowLabel()
+showMode()
 el('flowRider').onclick = () => {
   flow = !flow
   try {
     localStorage.setItem('pier-flow', flow ? '1' : '0')
   } catch {}
   loadBest()
-  flowLabel()
-  unlock()
-  restart(false, run.start, !!run.tricks)
+  restart(practiceMode(), run.start)
 }
 el('recover').onclick = () => {
   run.recover()
@@ -182,13 +208,14 @@ function press(code: string) {
     release()
     run.recover()
   } else if (code === 'Enter' && run.rider.box?.state === 'slide') exitTap = true
-  else if (code === 'KeyR') restart(run.timed, run.start, !!run.tricks)
+  else if (code === 'KeyR') restart(currentMode(), run.start)
   else {
     // A quick tap can start and finish between two display frames.
     if (run.tricks) balanceKey(code)?.press(performance.now() / 1000)
     if (code === 'Space') {
       latePress =
         !!run.tricks &&
+        !run.original &&
         !run.rider.box &&
         run.rider.air > 0.25 &&
         (run.rider.trickWindow ?? 0) >= 0.3
@@ -313,7 +340,7 @@ function trickReadout() {
   const session = run.tricks
   el('line').hidden = !session?.combo.count
   if (!session) return ''
-  const { combo, pose } = session
+  const { combo, pose, label } = session
   if (combo.count) {
     el('pending').textContent = '+' + Math.round(combo.pending).toLocaleString()
     el('lineLast').textContent =
@@ -324,6 +351,7 @@ function trickReadout() {
       ' IN LINE · ' +
       (combo.idle ? 'BANK IN ' + (bankDelay - combo.idle).toFixed(1) + 's' : 'UNBANKED')
   }
+  if (label !== undefined) return label
   const degrees = spinPoints(pose.degrees).degrees
   return (pose.name === 'Spin' && degrees ? '' : pose.name) + (degrees ? ' ' + degrees + '°' : '')
 }
@@ -339,7 +367,9 @@ function readout() {
   const trick = trickReadout()
   const recent = run.flash > 0 ? run.last : r.boost ? 'Boost!' : ''
   let msg = recent
-  if (r.wallTime) msg = 'Wallplant'
+  el('stance').hidden = !r.fakie
+  if (run.original && trick) msg = trick
+  else if (r.wallTime) msg = 'Wallplant'
   else if (r.box) msg = r.box.name
   else if (
     run.start === boxSpawn &&
@@ -379,7 +409,9 @@ async function start() {
       () => run,
       (tape) => {
         unlock()
-        restart(tape.timed, tape.start, tape.tricks)
+        const { original, tricks, timed } = tape
+        const mode = original !== undefined ? 'original' : tricks ? 'tricks' : 'free'
+        restart(timed ? 'trial' : mode, tape.start, original)
       },
     )
   }
@@ -409,15 +441,17 @@ async function start() {
   if (await navigator.xr?.isSessionSupported('immersive-vr').catch(() => false)) {
     el('vr').hidden = false
     el('vr').onclick = () => {
-      restart(false, run.start, !!run.tricks)
+      restart(practiceMode(), run.start)
       world.launchXR()
     }
   }
   const eye = new T.Vector3(),
     facing = new T.Vector3()
   let followed: Run['rider'] | undefined
+  const noChips = new Set(tokens.keys())
   let follow = 0,
     high = 0,
+    stand = 0,
     lastHud = -1
   class SkateSystem extends createSystem({}) {
     update(dt: number, time: number) {
@@ -451,7 +485,7 @@ async function start() {
       const dx = Math.sin(r.yaw),
         dz = -Math.cos(r.yaw)
       const ground = contact(pier, r.x, r.y, r.z, r.yaw)
-      const pose = run.tricks?.pose ?? r.box?.pose(r.air, r.duration)
+      const pose: TrickPose | undefined = run.tricks?.pose ?? r.box?.pose(r.air, r.duration)
       rails(r)
       cables(run.cables)
       if (audio && r.rail && !scrape) scrape = grindSound(audio)
@@ -466,11 +500,13 @@ async function start() {
       // Flow adds wheel roll and landing, boost and revert cues. The pier
       // keeps its own grind sound.
       const cues = run.cues.list.splice(0)
-      if (flow && !muted) for (const cue of cues) if (cue.kind !== 'catch') feel.cue(cue)
-      feel.update(r, flow && !muted && !menu.open && !document.hidden && !inVR, undefined, false)
+      const rolling = run.flow || !!run.original
+      if (rolling && !muted) for (const cue of cues) if (cue.kind !== 'catch') feel.cue(cue)
+      feel.update(r, rolling && !muted && !menu.open && !document.hidden && !inVR, undefined, false)
       lab?.frame(!!scrape && !!scraping && r.speed > 0)
       const blend = lab?.classic ? r.settle(0.25) : r.railBlend,
         offset = r.railOffset
+      stand += (Number(r.standing) - stand) * (1 - Math.exp(-12 * dt))
       avatar.pose(
         r.x + offset.x * (1 - blend),
         r.y + offset.y * (1 - blend),
@@ -485,8 +521,10 @@ async function start() {
         r.roll,
         (pose?.degrees ||
           (r.air && r.move !== 'Backside 360' ? (r.boardSpin * 180) / Math.PI : 0)) +
-          (r.landingTwist * 180) / Math.PI,
+          (r.landingTwist * 180) / Math.PI +
+          (r.fakie ? 180 : 0),
         blend,
+        { turns: pose?.turns, somersault: pose?.somersault, stand },
       )
       shadow.position.set(r.x, ground.y + 0.025, r.z)
       shadow.scale.set(0.39, 0.8, 1)
@@ -544,8 +582,9 @@ async function start() {
           lastHud = time
         }
       }
-      animate(time, run.collected, camera.getWorldPosition(eye))
-      const status = online(r, time, pose)
+      animate(time, run.original ? noChips : run.collected, camera.getWorldPosition(eye))
+      const shown = pose && r.fakie ? { ...pose, degrees: pose.degrees + 180 } : pose
+      const status = online(r, time, shown)
       if (el('network').textContent !== status) el('network').textContent = status
       el('loading').hidden = true
     }

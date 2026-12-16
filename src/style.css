@@ -418,6 +418,19 @@ h1 {
     margin-top: 10px;
   }
 }
+#original {
+  background: #7a3fa0;
+}
+#original:hover {
+  background: #8f4fb8;
+}
+.original .chips {
+  display: none;
+}
+#stance {
+  margin-left: 6px;
+  color: var(--accent);
+}
 #tricks {
   background: #126b70;
 }
