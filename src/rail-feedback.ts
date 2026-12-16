@@ -53,12 +53,19 @@ export function railFeedback(scene: T.Scene) {
   scene.add(marker, sparks)
   return (r: Rider) => {
     const target = r.railTarget
-    marker.visible = !!target
+    const confirmed = !!r.rail && r.railAge < 0.1
+    marker.visible = !!target || confirmed
     if (target) {
+      marker.material.color.setHex(0x43fff2)
       const p = atDistance(target.rail, target.distance, target.sign)
       marker.position.set(p.x, p.y, p.z)
       marker.rotation.set(p.pitch, -p.yaw, 0, 'YXZ')
       marker.scale.setScalar(0.7 + Math.min(0.65, target.time))
+    } else if (confirmed) {
+      marker.material.color.setHex(0xffec8a)
+      marker.position.set(r.x, r.y + 0.075, r.z)
+      marker.rotation.set(Math.PI / 2 + r.pitch, -r.yaw, 0, 'YXZ')
+      marker.scale.setScalar(1.15 * (1 - r.railAge / 0.1))
     }
     sparks.visible = !!r.rail && !(r.rail instanceof Cable) && !r.tipping && r.speed > 1
     if (!sparks.visible || !r.rail) return

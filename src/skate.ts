@@ -144,6 +144,9 @@ export class Rider {
   get railTarget() {
     return this.approach
   }
+  get declinedRail() {
+    return this.skipCatch
+  }
   get railDirection() {
     return this.sign
   }
@@ -151,8 +154,12 @@ export class Rider {
     return this.distance
   }
   get railBlend() {
+    return this.settle(0.1)
+  }
+
+  settle(seconds: number) {
     if (!this.rail) return 1
-    const t = clamp(this.railAge / (this.catchKind === 'coping' ? 0.5 : 0.25))
+    const t = clamp(this.railAge / (this.catchKind === 'coping' ? seconds * 2 : seconds))
     return t * t * (3 - 2 * t)
   }
 
@@ -188,6 +195,11 @@ export class Rider {
       lift,
       this.boardSpin,
       this.spinRate,
+      // Cables already advanced this tick. The last simulation step
+      // before contact uses the curve one tick earlier than flight time.
+      target instanceof Cable && this.approach
+        ? target.forecast(Math.max(0, this.approach.time - step), step)
+        : undefined,
     )
     const plan = this.approach
     if (plan) {
@@ -201,10 +213,11 @@ export class Rider {
   // The initial correction leaves steering live. Recheck the chosen path just
   // before contact, including the capsule sweep, then hold that heading.
   private guide(track: Course, turn: number) {
-    // Let a player trim their approach without losing a valid lock.
-    // A sustained hard turn still opts out for the rest of the flight.
-    this.steerOut = Math.abs(turn) > 0.6 ? this.steerOut + step : 0
-    if (!this.skipCatch && this.steerOut + 1e-9 >= 0.1) {
+    // Count continuous time in one direction. Two opposite corrections
+    // should not add up to a deliberate exit.
+    const side = Math.abs(turn) > 0.6 ? Math.sign(turn) : 0
+    this.steerOut = side * (Math.max(0, side * this.steerOut) + step)
+    if (!this.skipCatch && Math.abs(this.steerOut) + 1e-9 >= 0.1) {
       this.skipCatch = true
       this.approach = undefined
       this.predictionAge = Infinity
@@ -857,6 +870,10 @@ export class Rider {
     const turn = clamp(input.turn, -1, 1)
     const steer = Math.sign(turn) * Math.abs(turn) ** 1.5
     this.carve = Math.abs(steer) > 0.2 && this.lean * steer > 0 ? this.carve + step : 0
+    // Let a committed counter-steer start carving the new way on this
+    // tick. Keep the ordinary easing for releases and small stick noise.
+    if (!this.air && !this.rail && !this.box && Math.abs(turn) > 0.6 && this.lean * steer < 0)
+      this.lean = 0
     this.lean += (steer - this.lean) * (1 - Math.exp(-10 * step))
     this.boost = Math.max(0, this.boost - step)
     if (!this.rail) this.catchKind = null

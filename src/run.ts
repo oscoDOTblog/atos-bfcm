@@ -1,7 +1,7 @@
 import { TrickSession } from './tricks.ts'
 import { pier, spawn, tokens } from './course.ts'
 import { floorAt } from './terrain.ts'
-import { Cable } from './rails.ts'
+import { Cable, type Rail } from './rails.ts'
 import { Rider, step, type Controls } from './skate.ts'
 
 export class Run {
@@ -24,6 +24,10 @@ export class Run {
     this.rider = new Rider(pier, start.x, start.z)
     this.rider.yaw = start.yaw
     this.safe = { ...start, y: this.rider.y }
+  }
+
+  railIndex(rail: Rail | null | undefined) {
+    return rail ? this.track.rails.indexOf(rail) : -1
   }
 
   collected = new Set<number>()

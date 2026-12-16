@@ -27,6 +27,7 @@ import { connect } from './peers.ts'
 
 const el = (id: string) => document.getElementById(id)!
 const menu = el('menu') as HTMLDialogElement
+let lab: ReturnType<typeof import('./ride-lab.ts').mountLab> | undefined
 let run = new Run(),
   audio: AudioContext | undefined,
   scrape: ReturnType<typeof grindSound> | undefined,
@@ -37,7 +38,7 @@ let queued = false,
   exitTap = false,
   flipTap = false,
   pushTap = false,
-  vrPressed = false,
+  heldTrigger: XRInputSource | undefined,
   elapsed = 0,
   best = 0
 try {
@@ -73,7 +74,9 @@ run.sound = note
 function release() {
   scrape?.(0)
   run.rider.cancelJump()
-  touchRide = vrPressed = false
+  touchRide = false
+  heldTrigger = undefined
+  lab?.stop()
   keys.clear()
   frontTap.reset()
   rearTap.reset()
@@ -140,8 +143,10 @@ function press(code: string) {
   if (menu.open) return
   unlock()
   if (code === 'Escape') pause()
-  else if (code === 'Backspace') run.recover()
-  else if (code === 'Enter' && run.rider.box?.state === 'slide') exitTap = true
+  else if (code === 'Backspace') {
+    release()
+    run.recover()
+  } else if (code === 'Enter' && run.rider.box?.state === 'slide') exitTap = true
   else if (code === 'KeyR') restart(run.timed, run.start, !!run.tricks)
   else {
     // A quick tap can start and finish between two display frames.
@@ -219,7 +224,8 @@ function controls(session?: XRSession, headYaw = 0) {
   const held = (a: string, b: string) => Number(keys.has(a) || keys.has(b))
   let turn = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft')
   let push = (pushTap ? 1 : held('KeyW', 'ArrowUp')) - held('KeyS', 'ArrowDown')
-  let trigger = false
+  let trigger: XRInputSource | undefined
+  let tracked = false
   let flip = keys.has('KeyJ'),
     grab = keys.has('KeyK'),
     spin = keys.has('KeyL'),
@@ -246,10 +252,14 @@ function controls(session?: XRSession, headYaw = 0) {
         spin ||= !!pad.buttons[4]?.pressed
         manual ||= !!pad.buttons[5]?.pressed
       }
-      if (pad.buttons[0]?.pressed) trigger = true
+      if (source === heldTrigger) tracked = true
+      if (pad.buttons[0]?.pressed) trigger = source
     }
-  if (session && !trigger && vrPressed) queued = true
-  vrPressed = trigger
+  if (heldTrigger && !trigger) {
+    if (tracked) queued = true
+    else run.rider.cancelJump()
+  }
+  heldTrigger = trigger
   return {
     turn,
     push,
@@ -261,7 +271,7 @@ function controls(session?: XRSession, headYaw = 0) {
     cruise: touchRide && !session,
     exitSlide: exitTap,
     jump: queued,
-    crouch: (!latePress && keys.has('Space')) || trigger,
+    crouch: (!latePress && keys.has('Space')) || !!trigger,
   }
 }
 function trickReadout() {
@@ -328,6 +338,16 @@ async function start() {
     render: { fov: 66.67, near: 0.05, far: 240 },
     features: { locomotion: false, spatialUI: false },
   })
+  if (import.meta.env.DEV && new URLSearchParams(location.search).has('lab')) {
+    const { mountLab } = await import('./ride-lab.ts')
+    lab = mountLab(
+      () => run,
+      (tape) => {
+        unlock()
+        restart(tape.timed, tape.start, tape.tricks)
+      },
+    )
+  }
   const { scene, camera, player, renderer } = world
   renderer.setPixelRatio(Math.min(1.6, devicePixelRatio))
   renderer.shadowMap.enabled = true
@@ -360,12 +380,17 @@ async function start() {
   }
   const eye = new T.Vector3(),
     facing = new T.Vector3()
+  let followed: Run['rider'] | undefined
   let follow = 0,
     high = 0,
     lastHud = -1
   class SkateSystem extends createSystem({}) {
     update(dt: number, time: number) {
-      inVR = renderer.xr.isPresenting
+      if (inVR !== renderer.xr.isPresenting) {
+        release()
+        followed = undefined
+        inVR = renderer.xr.isPresenting
+      }
       if (!menu.open) {
         elapsed += Math.min(dt, 0.1)
         if (inVR) camera.getWorldDirection(facing)
@@ -373,7 +398,8 @@ async function start() {
         const heldFlip = input.flip
         input.flip ||= flipTap
         while (elapsed >= step) {
-          run.tick(input)
+          if (lab) lab.tick(input)
+          else run.tick(input)
           pushTap = queued = input.jump = input.exitSlide = exitTap = flipTap = false
           input.flip = heldFlip
           elapsed -= step
@@ -394,12 +420,16 @@ async function start() {
       rails(r)
       cables(run.cables)
       if (audio && r.rail && !scrape) scrape = grindSound(audio)
-      scrape?.(
-        r.rail && !(r.rail instanceof Cable) && !muted && !menu.open && !document.hidden
-          ? r.speed
-          : 0,
-      )
-      const blend = r.railBlend,
+      const scraping =
+        !lab?.frozen &&
+        r.rail &&
+        !(r.rail instanceof Cable) &&
+        !muted &&
+        !menu.open &&
+        !document.hidden
+      scrape?.(scraping ? r.speed : 0)
+      lab?.frame(!!scrape && !!scraping && r.speed > 0)
+      const blend = lab?.classic ? r.settle(0.25) : r.railBlend,
         offset = r.railOffset
       avatar.pose(
         r.x + offset.x * (1 - blend),
@@ -434,11 +464,17 @@ async function start() {
           camera.fov = fov
           camera.updateProjectionMatrix()
         }
+        // A restart or recovery must not pan across the park. Keep a short
+        // follow spring on rail bends and absorb the initial yaw snap.
+        const tracking = run.started && followed === r
+        followed = r
+        const classic = lab?.originalCamera
+        const rate = !classic && (r.rail || r.air) ? 16 : 10
         const diff = r.yaw - follow
-        follow = run.started
-          ? follow + Math.atan2(Math.sin(diff), Math.cos(diff)) * (1 - Math.exp(-10 * dt))
+        follow = tracking
+          ? follow + Math.atan2(Math.sin(diff), Math.cos(diff)) * (1 - Math.exp(-rate * dt))
           : r.yaw
-        high = run.started ? high + (r.y - high) * (1 - Math.exp(-8 * dt)) : r.y
+        high = tracking ? high + (r.y - high) * (1 - Math.exp(-8 * dt)) : r.y
         const distance = (camera.aspect < 0.9 ? 5.1 : 4.4) + r.speed * 0.045
         const x = r.x - distance * Math.sin(follow),
           z = r.z + distance * Math.cos(follow)
@@ -457,7 +493,12 @@ async function start() {
           r.y + 1 + (y - r.y - 1) * arm,
           r.z + (z - r.z) * arm,
         )
-        camera.lookAt(r.x + dx * 3, high + 1.05, r.z + dz * 3)
+        const lead = classic ? 3 : 1.8
+        camera.lookAt(
+          r.x + dx * lead + Math.sin(follow) * (3 - lead),
+          high + 1.05,
+          r.z + dz * lead - Math.cos(follow) * (3 - lead),
+        )
         if (time - lastHud > 0.05) {
           readout()
           lastHud = time

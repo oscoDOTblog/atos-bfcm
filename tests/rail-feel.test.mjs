@@ -140,8 +140,12 @@ test('both practice rails accept grounded entry without a hop', () => {
     }
     assert.equal(run.rider.catchKind, kind)
     assert.equal(run.rider.railBlend, 0)
-    for (let i = 0; i < 30; i++) run.tick(push)
+    for (let i = 0; i < 12; i++) run.tick(push)
     assert.ok(Math.abs(run.rider.railBlend - (kind === 'roll' ? 1 : 0.5)) < 1e-6)
+    for (let i = 0; i < 12; i++) run.tick(push)
+    assert.ok(Math.abs(run.rider.railBlend - 1) < 1e-6)
+    for (let i = 0; i < 6; i++) run.tick(push)
+    assert.ok(Math.abs(run.rider.settle(0.25) - (kind === 'roll' ? 1 : 0.5)) < 1e-6)
   }
 })
 

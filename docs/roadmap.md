@@ -2,7 +2,7 @@
 
 **Next playable goal** · At Rail gap, a player can aim for a rail, feel the catch immediately, carry speed over the gap and choose whether to stay on the line or pop away. Then give that line a reason to play again with a timed route and a one-minute trick challenge.
 
-**Baseline** · Sunset Pier through 3A.6 is on `main`. Everything from 3A.7 onward is planned. Start the work on `dev/physics-v2` and keep a playable baseline for comparison. Ship small changes independently so a camera experiment can be dropped without losing a better rail catch.
+**Status** · Phases 3A.7–3A.10 are implemented on `dev/physics-v2`. Phase 3A.11 has automated and browser results. Player preference and Quest tests remain open. See the [replay lab and comparison](physics-v2.md). Phase 3B and later features are planned.
 
 | Order | What changes for the player | Decision |
 | --- | --- | --- |

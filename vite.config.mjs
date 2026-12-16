@@ -1,5 +1,6 @@
 import moves from './src/peer-moves.json' with { type: 'json' }
 import { WebSocketServer } from 'ws'
+import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 
 // Optional ephemeral presence for a shared demo. No score authority or persistence.
@@ -54,6 +55,12 @@ function attach({ httpServer }) {
   })
 }
 export default {
-  define: { __SHARED__: JSON.stringify(process.env.PIER_SHARED === '1') },
+  define: {
+    __SHARED__: JSON.stringify(process.env.PIER_SHARED === '1'),
+    __RIDE_BUILD__: JSON.stringify(
+      spawnSync('git', ['describe', '--always', '--dirty'], { encoding: 'utf8' }).stdout?.trim() ||
+        'local',
+    ),
+  },
   plugins: [{ name: 'pier', configureServer: attach, configurePreviewServer: attach }],
 }

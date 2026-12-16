@@ -4,7 +4,7 @@ An original arcade skatepark for browser and experimental WebXR play. Built with
 
 ![A skater at the starting line on Sunset Pier](docs/sunset-pier.jpg)
 
-[Phase roadmap](docs/roadmap.md) · [Mechanics audit](docs/rail-feel.md) · [Physics and gameplay analysis](docs/BFCM-physics-and-gameplay.md) · [Tuning and test cases](docs/BFCM-tuning.json)
+[Phase roadmap](docs/roadmap.md) · [Skating changes and replay lab](docs/physics-v2.md) · [Mechanics audit](docs/rail-feel.md) · [Physics and gameplay analysis](docs/BFCM-physics-and-gameplay.md) · [Tuning and test cases](docs/BFCM-tuning.json)
 
 ## Play
 
@@ -15,7 +15,9 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite. Hold W to take the first boost straight over the orange bank. Steer toward a yellow rail, hold Jump to crouch, then release in line with it. A tap pops about 0.8 m on flat ground. A half-second hold reaches about 1.27 m. Watch the pop percentage as you charge. Collect 15 sun chips to refresh the course and earn a set bonus.
+Open the local URL printed by Vite. For a repeatable rail test, append `?lab` and select **S-turn**. Use **Replay** to compare board timing and camera settings.
+
+Hold W to take the first boost straight over the orange bank. Steer toward a yellow rail, hold Jump to crouch, then release in line with it. A tap pops about 0.8 m on flat ground. A half-second hold reaches about 1.27 m. Watch the pop percentage as you charge. Collect 15 sun chips to refresh the course and earn a set bonus.
 
 | Action | Keyboard | Touch |
 | --- | --- | --- |

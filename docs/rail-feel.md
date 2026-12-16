@@ -2,6 +2,8 @@
 
 The most frequent miss on Sunset Pier came from requiring a successful prediction before the board could catch a rail. The old search rejected slow or diagonal approaches, and a single hard steering sample could discard a valid line or dismount a rider. The new controller checks actual board contact as well as the forecast. Hold a turn to miss a line, or pop sideways to leave one.
 
+The numbers below describe the 3A.5–3A.6 baseline. See [3A.7–3A.11 results](physics-v2.md) for current catch timing, cable forecasts and steering changes.
+
 ## Reproduce the difference
 
 Run `node --test tests/rail-feel.test.mjs` with Node 22.18 or later after `npm ci`. The [test fixtures](../tests/rail-feel.test.mjs) use the same 120 Hz Rider and Run as the game. The baseline is [main after PR #5](https://github.com/oscoDOTblog/atos-bfcm/commit/2ffe65907b277491fd6b7599a3a7ce99f7c72c4b). Both columns measure **Tideline**. The Shopify build supplied the behavioral targets. These are controlled examples, so the counts cannot predict a player's overall catch rate.
