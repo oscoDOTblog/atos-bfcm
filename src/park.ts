@@ -4,6 +4,8 @@ import { box, ball, pole, shape, batch } from './art.ts'
 import { margin } from './box-slide.ts'
 import { pier, tokens, banks, spine, slideBox } from './course.ts'
 import { Cable, pathOf, atDistance } from './rails.ts'
+import type { Course } from './skate.ts'
+import { floorAt } from './terrain.ts'
 
 const navy = 0x24315a,
   coral = 0xff532f,
@@ -139,6 +141,12 @@ function skyline() {
     for (let j = 0; j < 3; j++)
       ball(g, 0xffe2de, x + j * 4, y + j * 0.68, z, rand() * 6 + 3, 0.35 + rand() * 0.6, 2)
   }
+  return batch(g)
+}
+function surroundings() {
+  const g = new T.Group()
+  let seed = 41
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   // Pier supports, palms, trackside pennants and floodlights.
   box(g, navy, 0, -2.1, 10, 57, 4, 93)
   for (const s of [-1, 1]) {
@@ -160,6 +168,59 @@ function skyline() {
     }
   }
   return batch(g)
+}
+// Posts, paint and tubes for a course's rails.
+export function drawRails(g: T.Group, course: Course) {
+  for (const r of course.rails) {
+    if (r instanceof Cable) {
+      // Fixed anchor posts. The live span is drawn separately from the park batch.
+      for (const { x, y, z } of [r.a, r.b]) {
+        pole(g, navy, [x, 0, z], [x, y, z], 0.115)
+        for (const h of [0.16, y - 0.2]) pole(g, coral, [x, h - 0.08, z], [x, h + 0.08, z], 0.125)
+        ball(g, cream, x, y, z, 0.13, 0.13, 0.13)
+        box(g, navy, x, 0.04, z, 0.52, 0.08, 0.46)
+      }
+      continue
+    }
+    const powered = 'drive' in r && r.drive
+    const color = powered ? 0x19efda : gold
+    if (powered && 'points' in r) {
+      const { x, z } = r.points[0]
+      for (let i = 0; i < 4; i++)
+        for (const sign of [-1, 1]) {
+          box(g, navy, x + sign * 0.47, 0.013, z + 3.6 - i * 0.87, 1.18, 0.025, 0.34).rotation.y =
+            -sign * 0.48
+          box(g, color, x + sign * 0.47, 0.032, z + 3.6 - i * 0.87, 1.08, 0.016, 0.18).rotation.y =
+            -sign * 0.48
+        }
+    }
+    const path = pathOf(r)
+    const coping = 'coping' in r && r.coping
+    for (const { a, b } of path.segments) {
+      pole(g, color, [a.x, a.y, a.z], [b.x, b.y, b.z], 0.094)
+      ball(g, color, a.x, a.y, a.z, 0.095, 0.095, 0.095)
+    }
+    const supports = Math.ceil(path.length / (coping ? 1.25 : 6))
+    for (let i = 0; i <= supports; i++) {
+      const { x, y, z } = atDistance(r, 0.2 + ((path.length - 0.4) * i) / supports, 1)
+      const floor = floorAt(course, x, z, y - 0.1)
+      pole(g, navy, [x, floor, z], [x, y, z], 0.065)
+      if (!coping) box(g, navy, x, floor + 0.05, z, 0.45, 0.1, 0.32)
+    }
+    if (!coping)
+      for (const { a, b, ux, uz, span } of path.segments)
+        for (const s of [-1, 1])
+          box(
+            g,
+            cream,
+            (a.x + b.x) / 2 + uz * s * 0.65,
+            0.008,
+            (a.z + b.z) / 2 - ux * s * 0.65,
+            0.08,
+            0.015,
+            span,
+          ).rotation.y = Math.atan2(ux, uz)
+  }
 }
 function details() {
   const g = new T.Group()
@@ -206,56 +267,7 @@ function details() {
     box(g, cream, 5.5 + side * 0.51, 0.012, -9.5, 1.18, 0.024, 0.22).rotation.y = side * -0.45
     box(g, coral, 5.5, -0.19 * side + 1.7, -12.19, 0.3, 0.3, 0.022).rotation.z = Math.PI / 4
   }
-  for (const r of pier.rails) {
-    if (r instanceof Cable) {
-      // Fixed anchor posts. The live span is drawn separately from the park batch.
-      for (const { x, y, z } of [r.a, r.b]) {
-        pole(g, navy, [x, 0, z], [x, y, z], 0.115)
-        for (const h of [0.16, y - 0.2]) pole(g, coral, [x, h - 0.08, z], [x, h + 0.08, z], 0.125)
-        ball(g, cream, x, y, z, 0.13, 0.13, 0.13)
-        box(g, navy, x, 0.04, z, 0.52, 0.08, 0.46)
-      }
-      continue
-    }
-    const powered = 'drive' in r && r.drive
-    const color = powered ? 0x19efda : gold
-    if (powered && 'points' in r) {
-      const { x, z } = r.points[0]
-      for (let i = 0; i < 4; i++)
-        for (const sign of [-1, 1]) {
-          box(g, navy, x + sign * 0.47, 0.013, z + 3.6 - i * 0.87, 1.18, 0.025, 0.34).rotation.y =
-            -sign * 0.48
-          box(g, color, x + sign * 0.47, 0.032, z + 3.6 - i * 0.87, 1.08, 0.016, 0.18).rotation.y =
-            -sign * 0.48
-        }
-    }
-    const path = pathOf(r)
-    const coping = 'coping' in r && r.coping
-    for (const { a, b } of path.segments) {
-      pole(g, color, [a.x, a.y, a.z], [b.x, b.y, b.z], 0.094)
-      ball(g, color, a.x, a.y, a.z, 0.095, 0.095, 0.095)
-    }
-    const supports = Math.ceil(path.length / (coping ? 1.25 : 6))
-    for (let i = 0; i <= supports; i++) {
-      const { x, y, z } = atDistance(r, 0.2 + ((path.length - 0.4) * i) / supports, 1)
-      const floor = pier.height(x, z)
-      pole(g, navy, [x, floor, z], [x, y, z], 0.065)
-      if (!coping) box(g, navy, x, floor + 0.05, z, 0.45, 0.1, 0.32)
-    }
-    if (!coping)
-      for (const { a, b, ux, uz, span } of path.segments)
-        for (const s of [-1, 1])
-          box(
-            g,
-            cream,
-            (a.x + b.x) / 2 + uz * s * 0.65,
-            0.008,
-            (a.z + b.z) / 2 - ux * s * 0.65,
-            0.08,
-            0.015,
-            span,
-          ).rotation.y = Math.atan2(ux, uz)
-  }
+  drawRails(g, pier)
   // Mark the rising line and the gap between gold rails.
   for (const z of [28, 29, 30])
     for (const side of [-1, 1])
@@ -314,7 +326,8 @@ function chip() {
   m.material.emissive.setHex(0x933500)
   return g
 }
-export function buildPark(scene: T.Scene) {
+// Sky, sun and city, shared by both parks.
+export function backdrop(scene: T.Scene) {
   scene.background = new T.Color(0xffb895)
   scene.fog = new T.FogExp2(0xffb7ad, 0.013)
   const sky = new T.Mesh(
@@ -353,18 +366,24 @@ export function buildPark(scene: T.Scene) {
   light.shadow.mapSize.set(2048, 2048)
   light.shadow.normalBias = 0.025
   light.shadow.bias = -0.00025
+  const city = skyline()
+  scene.add(light, light.target, city)
+  return { light, city, follow: (camera: T.Vector3) => sky.position.copy(camera) }
+}
+export function buildPier(scene: T.Scene) {
+  const root = new T.Group()
+  scene.add(root)
   const crossing = new T.Mesh(
     bridgeGeometry,
     new T.MeshStandardMaterial({ vertexColors: true, flatShading: true }),
   )
   crossing.castShadow = crossing.receiveShadow = true
-  scene.add(light, skyline(), terrain(), details(), crossing)
+  root.add(surroundings(), terrain(), details(), crossing)
   const model = chip()
   model.traverse((part) => (part.castShadow = false))
   const chips = tokens.map(() => model.clone())
-  scene.add(...chips)
-  return (time: number, collected: Set<number>, camera: T.Vector3) => {
-    sky.position.copy(camera)
+  root.add(...chips)
+  function update(time: number, collected: Set<number>, camera: T.Vector3) {
     chips.forEach((m, i) => {
       const [x, z] = tokens[i]
       m.visible = !collected.has(i)
@@ -372,4 +391,5 @@ export function buildPark(scene: T.Scene) {
       m.rotation.y = Math.atan2(camera.x - x, camera.z - z) + 0.57 * Math.sin(time * 2 + i)
     })
   }
+  return { root, update }
 }

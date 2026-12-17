@@ -2,7 +2,7 @@
 
 **Next playable goal** · At Rail gap, a player can aim for a rail, feel the catch immediately, carry speed over the gap and choose whether to stay on the line or pop away. Then give that line a reason to play again with a timed route and a one-minute trick challenge.
 
-**Status** · Phases 3A.7–3A.18 are merged. [Original mode](original-mode.md) is 3A.19, and vert air is next. Phase 3A.11 has automated and browser results. Player preference and Quest tests remain open. See the [replay lab and comparison](physics-v2.md). The [standalone rail playground](../README.md#rail-playground) now hosts the 3A.12–3A.13 experiment. Hold Phase 3B until the controller is validated.
+**Status** · Phases 3A.7–3A.18 are merged. [Original mode](original-mode.md) is 3A.19. Its second park, the Dockyard, adds vert, special surfaces and goals (3A.20–3A.21). Phase 3A.11 has automated and browser results. Player preference and Quest tests remain open. See the [replay lab and comparison](physics-v2.md). The [standalone rail playground](../README.md#rail-playground) now hosts the 3A.12–3A.13 experiment. Hold Phase 3B until the controller is validated.
 
 | Order | What changes for the player | Decision |
 | --- | --- | --- |

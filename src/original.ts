@@ -196,6 +196,13 @@ export class OriginalSession implements Session {
     this.label = ''
   }
 
+  // Rotations of a somersault so far in this flight.
+  somersault(name: 'Backflip' | 'Frontflip') {
+    return this.air?.parts.find((p) => p.name === name)?.turns ?? 0
+  }
+  // The manual being held, once it counts as one.
+  balancing: '' | 'Manual' | 'Nose manual' = ''
+
   // Classic awards do not apply here.
   landed = () => {}
 
@@ -256,6 +263,7 @@ export class OriginalSession implements Session {
     if (!r.rail && !r.air) r.dark = this.dark = false
     const manual = this.manual(r, input)
     r.balancing = manual ? r.balancing + step : 0
+    this.balancing = manual ? this.manualName : ''
     if (!r.air && !r.box) {
       this.pose = {
         name: this.rail ?? (manual ? this.manualName : ''),
@@ -304,7 +312,8 @@ export class OriginalSession implements Session {
   // The jump rolls one of six flips, then checks what the flight allows.
   private pop(r: Rider, air: Air) {
     r.boxMove = undefined
-    if (r.box) return
+    // An aimed launch plays its own tricks.
+    if (r.box || r.launched?.tricks) return
     const rail = r.railTarget
     const left = this.left(r)
     const fromDark = this.dark
@@ -396,8 +405,11 @@ export class OriginalSession implements Session {
       }
     }
     this.spinFlip(air)
-    this.bigAir(r, air, left)
-    this.tumble(r, air, left)
+    if (r.launched?.tricks) this.launchTricks(r, air, left)
+    else {
+      this.bigAir(r, air, left)
+      this.tumble(r, air, left)
+    }
     const turns = spinPoints((r.turned * 180) / Math.PI).degrees / 180
     const spin = turns >= (air.vert ? 2 : 1) ? turns : 0
     if (spin !== air.spin) {
@@ -448,8 +460,26 @@ export class OriginalSession implements Session {
     air.grabbed += step
   }
 
-  private tumble(r: Rider, air: Air, left: number) {
-    r.spinLocked = !!air.tumble
+  // Thrown at a target: somersaults in a Method, then a Judo for the last 1.2 s.
+  private launchTricks(r: Rider, air: Air, left: number) {
+    r.spinLocked = left > 1.2
+    const grab = left <= 0.42 || r.air < 0.15 ? undefined : left > 1.2 ? 'Method' : 'Judo'
+    if (grab !== air.grab) {
+      air.grab = grab
+      air.grabbed = 0
+      if (grab) {
+        air.parts.push({ name: grab, turns: 1 })
+        this.credit(air, grab, grabs[grab])
+      }
+    }
+    if (air.grab) air.grabbed += step
+    if (grab === 'Method' && !air.tumble) air.tumble = -1
+    if (air.tumble && left - 1.25 > 0) this.tumble(r, air, left - 1.25, left > 1.2)
+    else if (air.flipped) air.angle = air.flipped * 360
+  }
+
+  private tumble(r: Rider, air: Air, left: number, locked = !!air.tumble) {
+    r.spinLocked = locked
     if (!air.tumble) return
     const steady = r.takeoff === 'spine' || !air.vert
     if (!air.flipped) {
@@ -467,7 +497,7 @@ export class OriginalSession implements Session {
     const remaining = air.flipped * 360 - before
     const rate = left > step ? remaining / left : remaining / step
     air.angle = Math.min(air.flipped * 360, before + Math.min(rate, 700) * step)
-    const name = r.takeoff === 'spine' ? 'Frontflip' : 'Backflip'
+    const name = this.forward(r) ? 'Frontflip' : 'Backflip'
     while (air.credited < Math.min(air.flipped, Math.ceil(air.angle / 360 - 1e-6))) {
       air.credited++
       let part = air.parts.find((p) => p.name === name)
@@ -477,10 +507,16 @@ export class OriginalSession implements Session {
     }
   }
 
+  // Over a spine the rider tips forward, and so does a switch aimed launch.
+  private forward(r: Rider) {
+    return r.takeoff === 'spine' || (r.takeoff === 'pad' && r.fakie)
+  }
+
   private airPose(r: Rider, air: Air): TrickPose {
-    const degrees = (r.boardSpin * 180) / Math.PI
+    // Off a curved wall the board's own axes already hold its spin.
+    const degrees = r.board ? 0 : (r.boardSpin * 180) / Math.PI
     const tumble = air.flipped ? (air.angle * Math.PI) / 180 : 0
-    const somersault = r.takeoff === 'spine' ? -tumble : tumble
+    const somersault = this.forward(r) ? -tumble : tumble
     if (air.dark) {
       const t = r.railTarget ? clamp(1 - (r.railTarget.time - 0.15) / darkRoll) : 1
       return { name: 'Darkslide', phase: t, degrees }
@@ -545,7 +581,7 @@ export class OriginalSession implements Session {
     r.grinding = this.rail === this.straight
   }
 
-  private get manualName(): Hold {
+  private get manualName(): 'Manual' | 'Nose manual' {
     return this.balanceNose ? 'Nose manual' : 'Manual'
   }
   // Balance can be held through a landing, but a manual carried into a jump

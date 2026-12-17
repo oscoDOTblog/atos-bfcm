@@ -96,6 +96,11 @@ export class Combo {
     this.pending += this.rate * step
     this.idle = busy || this.held || !this.count ? 0 : this.idle + step
     if (this.idle + 1e-9 < bankDelay) return 0
+    return this.bank()
+  }
+
+  // Cash in the open line early.
+  bank() {
     const value = Math.round(this.pending)
     this.clear()
     return value

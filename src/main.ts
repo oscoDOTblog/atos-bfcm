@@ -16,12 +16,16 @@ import {
   tokens,
 } from './course.ts'
 import { bridge } from './bridge.ts'
+import { dockStarts, dockSurfaces, dockyard, skyline } from './dockyard.ts'
+import { buildDockyard } from './dockyard-view.ts'
+import { Trial, challenges, gateRun, pointsRun, type Progress, type Race } from './goals.ts'
+import { Flick, readPad, type PadState } from './input.ts'
 import { contact } from './terrain.ts'
 import { bankDelay, spinPoints, type TrickPose } from './tricks.ts'
 import { easeSteer } from './original.ts'
-import { Run } from './run.ts'
+import { Run, type Park, type Start } from './run.ts'
 import { skater } from './avatar.ts'
-import { buildPark } from './park.ts'
+import { backdrop, buildPier } from './park.ts'
 import { Cable } from './rails.ts'
 import { drawCables, railFeedback, grindSound } from './rail-feedback.ts'
 import { connect } from './peers.ts'
@@ -38,7 +42,26 @@ try {
 if (new URLSearchParams(location.search).has('flow')) flow = true
 type Mode = 'free' | 'trial' | 'tricks' | 'original'
 const feel = sounds()
-let run = new Run(spawn, false, flow, new URLSearchParams(location.search).has('original')),
+const query = new URLSearchParams(location.search)
+// Goals are saved on this device.
+function load<V>(key: string, fallback: V): V {
+  try {
+    return (JSON.parse(localStorage.getItem(key) ?? 'null') as V) ?? fallback
+  } catch {
+    return fallback
+  }
+}
+function save(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {}
+}
+const progress = load<Progress>('dock-goals', {})
+const bestOf = (race: Race) => load<number | null>('dock-best-' + race.name, null)
+const parkOf = (r: Run): Park => (r.course === dockyard ? 'dockyard' : 'pier')
+let run = query.has('dockyard')
+    ? new Run(dockStarts.plaza, false, false, true, undefined, 'dockyard', progress)
+    : new Run(spawn, false, flow, query.has('original')),
   audio: AudioContext | undefined,
   scrape: ReturnType<typeof grindSound> | undefined,
   muted = false
@@ -117,12 +140,29 @@ function showMode() {
   el('hud').classList.toggle('tricks', mode === 'tricks')
   el('hud').classList.toggle('original', mode === 'original')
   el('mode').textContent = names[mode] + (run.flow ? ' · FLOW' : '')
+  el('place').textContent = el('menuPlace').textContent =
+    parkOf(run) === 'dockyard' ? 'DOCKYARD' : 'SUNSET PIER'
+  document.title = 'Tideline • ' + (parkOf(run) === 'dockyard' ? 'Dockyard' : 'Sunset Pier')
   flowLabel()
 }
-function restart(mode: Mode, start = spawn, seed?: number) {
+let lastRace: Race | undefined
+function restart(
+  mode: Mode,
+  start: Start = spawn,
+  seed?: number,
+  park: Park = 'pier',
+  race?: Race,
+) {
   release()
-  run = new Run(start, mode === 'tricks', flow, mode === 'original', seed)
+  lastRace = race
+  run = new Run(start, mode === 'tricks', flow, mode === 'original', seed, park, progress)
   run.timed = mode === 'trial'
+  if (race) {
+    run.trial = new Trial(race, bestOf(race))
+    // Roll away from the countdown instead of stepping on after it.
+    run.rider.standing = false
+  }
+  banner('', '')
   run.sound = note
   elapsed = 0
   showMode()
@@ -139,6 +179,10 @@ function pause() {
   el('originalTips').hidden = mode !== 'original'
   // Flow is a different rider. Original mode has its own rules.
   el('flowRider').hidden = mode === 'original'
+  const docked = parkOf(run) === 'dockyard'
+  el('pierStarts').hidden = docked
+  el('dockGoals').hidden = el('dockStarts').hidden = !docked
+  if (docked) listGoals()
   el('starts').textContent =
     mode === 'original'
       ? 'ORIGINAL STARTS'
@@ -164,6 +208,111 @@ menu.oncancel = (e) => {
 el('pause').onclick = pause
 el('resume').onclick = () => menu.close()
 el('original').onclick = () => restart('original')
+el('dockyard').onclick = () => restart('original', dockStarts.plaza, undefined, 'dockyard')
+const race = (r: Race) => restart('original', r.start, undefined, 'dockyard', r)
+el('gateRun').onclick = () => race(gateRun)
+el('pointsRun').onclick = () => race(pointsRun)
+for (const b of document.querySelectorAll<HTMLButtonElement>('[data-dock]'))
+  b.onclick = () =>
+    restart(
+      'original',
+      dockStarts[b.dataset.dock as keyof typeof dockStarts],
+      undefined,
+      'dockyard',
+    )
+const clock = (s: number) => Math.floor(s / 60) + ':' + (s % 60).toFixed(2).padStart(5, '0')
+function listGoals() {
+  const have = run.goals!.have
+  el('goalCount').textContent = run.goals!.done + ' OF ' + challenges.length + ' CHALLENGES'
+  el('goalList').replaceChildren(
+    ...challenges.map((c) => {
+      const row = document.createElement('li')
+      const value = have[c.id] ?? 0
+      row.className = value >= c.of ? 'done' : ''
+      row.textContent = c.text
+      if (value && value < c.of) {
+        const note = document.createElement('span')
+        note.textContent = ' ' + value.toLocaleString() + '/' + c.of.toLocaleString()
+        row.append(note)
+      }
+      return row
+    }),
+  )
+  const gates = bestOf(gateRun),
+    points = bestOf(pointsRun)
+  el('gateBest').textContent = gates === null ? '13 gates' : 'Best ' + clock(gates)
+  el('pointsBest').textContent = points === null ? '60 seconds' : 'Best ' + points.toLocaleString()
+}
+let bannerUntil = 0
+function banner(kicker: string, text: string, seconds = 0, small = false) {
+  el('banner').classList.toggle('small', small)
+  el('banner').hidden = !text
+  el('bannerKicker').textContent = kicker
+  el('bannerText').textContent = text
+  bannerUntil = seconds ? performance.now() + seconds * 1000 : 0
+}
+// Countdown, gate splits, results and finished challenges.
+let shownPhase = '',
+  shownCount = 0,
+  shownGate = 0
+function follow(trial: Trial | undefined) {
+  for (const id of run.goals?.fresh.splice(0) ?? []) {
+    const { text } = challenges.find((c) => c.id === id)!
+    banner('Challenge complete · ' + run.goals!.done + '/' + challenges.length, text, 3.6, true)
+    note(880)
+  }
+  const have = run.goals?.have
+  if (have && challenges.some((c) => have[c.id] !== progress[c.id])) {
+    Object.assign(progress, have)
+    save('dock-goals', progress)
+  }
+  el('race').hidden = !trial
+  if (!trial) {
+    shownPhase = ''
+    shownCount = shownGate = 0
+    return
+  }
+  const { race: r, phase, count, next } = trial
+  el('raceTime').textContent =
+    r.kind === 'gates' ? clock(trial.total) : trial.points.toLocaleString()
+  el('raceGoal').textContent =
+    r.kind === 'gates'
+      ? 'GATE ' + Math.min(next + 1, r.gates.length) + '/' + r.gates.length
+      : 'OF ' + trial.goal.toLocaleString()
+  el('raceLeft').textContent = trial.left.toFixed(1)
+  el('raceLeft').classList.toggle('low', trial.left < 4 && phase === 'running')
+  const g = r.gates[next]
+  el('arrow').hidden = !g || phase !== 'running'
+  if (g) {
+    const way = Math.atan2(g.x - run.rider.x, run.rider.z - g.z)
+    el('arrow').style.transform = 'rotate(' + (way - viewYaw) + 'rad)'
+  }
+  if (count !== shownCount) {
+    shownCount = count
+    if (count) {
+      banner(r.kind === 'gates' ? 'Gate run' : 'Score 10,000', String(count), 1.1)
+      note(440)
+    }
+  }
+  if (next > shownGate && phase === 'running') note(520 + next * 25)
+  shownGate = next
+  if (phase === shownPhase) return
+  shownPhase = phase
+  if (phase === 'running') {
+    banner('', 'Go!', 0.8)
+    note(880)
+  } else if (trial.over) {
+    const won = phase === 'done'
+    const result = r.kind === 'gates' ? clock(trial.total) : trial.points.toLocaleString() + ' pts'
+    if (trial.newBest) save('dock-best-' + r.name, trial.best)
+    banner(
+      won ? (trial.newBest ? 'New best' : 'Finished') : 'Out of time',
+      won || r.kind === 'points' ? result : 'Gate ' + next + ' of ' + r.gates.length,
+      3.4,
+    )
+    note(won ? 990 : 220)
+  }
+}
 el('tricks').onclick = () => restart('tricks')
 el('trial').onclick = () => restart('trial')
 el('free').onclick = () => restart('free')
@@ -201,6 +350,10 @@ el('sound').onclick = () => {
   unlock()
   note(520)
 }
+// Same park, start and race.
+function again() {
+  restart(currentMode(), run.start, undefined, parkOf(run), lastRace)
+}
 function press(code: string) {
   if (menu.open) return
   unlock()
@@ -209,7 +362,7 @@ function press(code: string) {
     release()
     run.recover()
   } else if (code === 'Enter' && run.rider.box?.state === 'slide') exitTap = true
-  else if (code === 'KeyR') restart(currentMode(), run.start)
+  else if (code === 'KeyR') again()
   else {
     // A quick tap can start and finish between two display frames.
     if (run.tricks) balanceKey(code)?.press(performance.now() / 1000)
@@ -282,7 +435,64 @@ window.addEventListener('blur', release)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && run.started && !menu.open && !inVR) pause()
 })
+// Original mode also jumps from the right half of a touchscreen.
+const flick = new Flick()
+const world = el('world')
+world.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'touch' || !run.original || menu.open) return
+  if (e.clientX < innerWidth / 2 || !flick.down(e.pointerId, e.clientX, e.clientY, e.timeStamp))
+    return
+  world.setPointerCapture(e.pointerId)
+  press('Space')
+})
+world.addEventListener('pointermove', (e) => {
+  for (const p of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e])
+    if (flick.move(e.pointerId, p.clientX, p.clientY, p.timeStamp)) lift('Space')
+})
+world.addEventListener('pointerup', (e) => {
+  if (flick.up(e.pointerId)) lift('Space')
+})
+world.addEventListener('pointercancel', (e) => {
+  if (!flick.up(e.pointerId)) return
+  run.rider.cancelJump()
+  keys.delete('Space')
+})
+// A gamepad presses the same keys a keyboard would, and steers by how far the
+// stick is held. Buttons held since before a menu opened do not count.
+let pad: PadState | undefined
+function readGamepad() {
+  const live = Array.from(navigator.getGamepads?.() ?? []).find(
+    (p) => p?.connected && p.mapping !== 'xr-standard',
+  )
+  const before = pad
+  pad = live ? readPad(live, before) : undefined
+  if (!before && !pad) return
+  const edge = (key: 'up' | 'down' | 'jump' | 'menu' | 'reset') =>
+    Number(!!pad?.[key]) - Number(!!before?.[key])
+  if (menu.open) {
+    const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button')).filter(
+      (b) => b.offsetParent,
+    )
+    const at = items.indexOf(document.activeElement as HTMLButtonElement)
+    if (edge('down') > 0) items[(at + 1) % items.length]?.focus()
+    if (edge('up') > 0) items[(at - 1 + items.length) % items.length]?.focus()
+    if (edge('jump') > 0) items[at]?.click()
+    else if (edge('menu') > 0 && !run.finished) menu.close()
+    return
+  }
+  if (edge('menu') > 0) return pause()
+  if (edge('reset') > 0) return press('Backspace')
+  for (const [key, code] of [
+    ['up', 'KeyW'],
+    ['down', 'KeyS'],
+    ['jump', 'Space'],
+  ] as const) {
+    if (edge(key) > 0) press(code)
+    else if (edge(key) < 0 && keys.has(code)) lift(code)
+  }
+}
 let inVR = false
+let viewYaw = 0
 let keySteer = 0,
   steeredAt = 0
 function controls(session?: XRSession, headYaw = 0) {
@@ -290,9 +500,12 @@ function controls(session?: XRSession, headYaw = 0) {
   let turn = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft')
   if (run.original) {
     const now = performance.now() / 1000
-    turn = keySteer = easeSteer(keySteer, turn, now - steeredAt)
+    // Between rails steering is immediate.
+    keySteer = run.rider.quickSteer ? turn : easeSteer(keySteer, turn, now - steeredAt)
+    turn = keySteer
     steeredAt = now
   }
+  if (pad && Math.abs(pad.turn) > Math.abs(turn)) turn = pad.turn
   let push = (pushTap ? 1 : held('KeyW', 'ArrowUp')) - held('KeyS', 'ArrowDown')
   let trigger: XRInputSource | undefined
   let tracked = false
@@ -390,6 +603,7 @@ function readout() {
     Math.cos(r.yaw) > 0.998
   )
     msg = 'Jump now'
+  else if (r.inWind) msg = 'Updraft'
   else if (r.hanging) msg = 'Rim stall'
   else if (r.tipping) msg = 'Drop-in'
   else if (r.rail instanceof Cable) msg = run.linkedCables ? 'Cables linked!' : 'Cable ride'
@@ -406,7 +620,7 @@ function readout() {
     : msg + (run.combo > 1 ? '  ×' + run.combo : '')
 }
 async function start() {
-  const world = await World.create(el('world'), {
+  const game = await World.create(el('world'), {
     xr: { sessionMode: SessionMode.ImmersiveVR, offer: 'none' },
     render: { fov: 66.67, near: 0.05, far: 240 },
     features: { locomotion: false, spatialUI: false },
@@ -423,18 +637,49 @@ async function start() {
       },
     )
   }
-  const { scene, camera, player, renderer } = world
+  const { scene, camera, player, renderer } = game
   renderer.setPixelRatio(Math.min(1.6, devicePixelRatio))
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.needsUpdate = true
-  const animate = buildPark(scene)
+  const sky = backdrop(scene)
+  // The Dockyard is only built when someone goes there.
+  const parks: {
+    pier?: ReturnType<typeof buildPier>
+    dockyard?: ReturnType<typeof buildDockyard>
+  } = {}
+  const strung = new Map<Park, ReturnType<typeof drawCables>>()
+  let shown: Park | undefined
+  function showPark(park: Park) {
+    if (shown === park) return
+    shown = park
+    if (park === 'pier') parks.pier ??= buildPier(scene)
+    else parks.dockyard ??= buildDockyard(scene)
+    if (!strung.has(park)) strung.set(park, drawCables(parks[park]!.root, run.cables))
+    if (parks.pier) parks.pier.root.visible = park === 'pier'
+    if (parks.dockyard) parks.dockyard.root.visible = park === 'dockyard'
+    const reach = park === 'pier' ? [48, 58] : [74, 84]
+    Object.assign(sky.light.shadow.camera, {
+      left: -reach[0],
+      right: reach[0],
+      top: reach[1],
+      bottom: -reach[1],
+      far: park === 'pier' ? 120 : 160,
+    })
+    sky.light.position.set(-24, 38, -18).multiplyScalar(park === 'pier' ? 1 : 1.6)
+    sky.light.shadow.normalBias = park === 'pier' ? 0.025 : 0.09
+    sky.light.shadow.camera.updateProjectionMatrix()
+    // The Dockyard is bigger, so the city stands further back.
+    const away = park === 'pier' ? 1 : 1.7
+    sky.city.scale.set(away, 1, away)
+    renderer.shadowMap.needsUpdate = true
+  }
+  showPark(parkOf(run))
   const rails = railFeedback(scene)
-  const cables = drawCables(scene, run.cables)
   const online = connect(scene)
   const avatar = skater()
-  world.createTransformEntity(avatar.root)
+  game.createTransformEntity(avatar.root)
   const shadow = new T.Mesh(
     new T.CircleGeometry(1, 24),
     new T.MeshBasicMaterial({
@@ -449,15 +694,15 @@ async function start() {
   if (await navigator.xr?.isSessionSupported('immersive-vr').catch(() => false)) {
     el('vr').hidden = false
     el('vr').onclick = () => {
-      restart(practiceMode(), run.start)
-      world.launchXR()
+      restart(practiceMode(), run.start, undefined, parkOf(run))
+      game.launchXR()
     }
   }
   const eye = new T.Vector3(),
     facing = new T.Vector3()
   let followed: Run['rider'] | undefined
   const noChips = new Set(tokens.keys())
-  let follow = 0,
+  let chase = 0,
     high = 0,
     stand = 0,
     lastHud = -1
@@ -468,10 +713,12 @@ async function start() {
         followed = undefined
         inVR = renderer.xr.isPresenting
       }
+      if (!inVR) readGamepad()
+      flick.rest(performance.now())
       if (!menu.open) {
         elapsed += Math.min(dt, 0.1)
         if (inVR) camera.getWorldDirection(facing)
-        const input = controls(world.session, Math.atan2(facing.x, -facing.z))
+        const input = controls(game.session, Math.atan2(facing.x, -facing.z))
         const heldFlip = input.flip
         input.flip ||= flipTap
         while (elapsed >= step) {
@@ -490,12 +737,13 @@ async function start() {
         }
       }
       const r = run.rider
-      const dx = Math.sin(r.yaw),
-        dz = -Math.cos(r.yaw)
-      const ground = contact(pier, r.x, r.y, r.z, r.yaw)
+      const park = parkOf(run)
+      showPark(park)
+      const heightAt = park === 'pier' ? pier.height : skyline
+      const ground = contact(run.course, r.x, r.y, r.z, r.yaw)
       const pose: TrickPose | undefined = run.tricks?.pose ?? r.box?.pose(r.air, r.duration)
       rails(r)
-      cables(run.cables)
+      strung.get(park)!(run.cables)
       if (audio && r.rail && !scrape) scrape = grindSound(audio)
       const scraping =
         !lab?.frozen &&
@@ -515,20 +763,21 @@ async function start() {
       const blend = lab?.classic ? r.settle(0.25) : r.railBlend,
         offset = r.railOffset
       stand += (Number(r.standing) - stand) * (1 - Math.exp(-12 * dt))
+      const { pitch, yaw, roll } = r.attitude ?? r
       avatar.pose(
         r.x + offset.x * (1 - blend),
         r.y + offset.y * (1 - blend),
         r.z + offset.z * (1 - blend),
-        r.yaw + offset.yaw * (1 - blend),
+        yaw + offset.yaw * (1 - blend),
         r.lean,
         pose?.phase ?? r.air / (r.duration || 1),
         pose?.name ?? r.move ?? '',
         !!r.rail,
-        r.wallTime ? 0.85 : r.pitch,
+        r.wallTime ? 0.85 : pitch,
         r.wallTime ? 1 : Math.max(r.crouch, r.compression),
-        r.roll,
+        roll,
         (pose?.degrees ||
-          (r.air && r.move !== 'Backside 360' ? (r.boardSpin * 180) / Math.PI : 0)) +
+          (r.air && !r.board && r.move !== 'Backside 360' ? (r.boardSpin * 180) / Math.PI : 0)) +
           (r.landingTwist * 180) / Math.PI +
           (r.fakie ? 180 : 0),
         blend,
@@ -544,7 +793,8 @@ async function start() {
       shadow.scale.set(0.39, 0.8, 1)
       shadow.rotation.set(ground.pitch, -r.yaw, ground.roll, 'YXZ')
       shadow.rotateX(-Math.PI / 2)
-      avatar.root.visible = shadow.visible = !inVR
+      avatar.root.visible = !inVR
+      shadow.visible = !inVR && !r.wall
       if (inVR) {
         player.position.set(r.x, r.y, r.z)
         player.rotation.y = 0
@@ -561,25 +811,31 @@ async function start() {
         const tracking = run.started && followed === r
         followed = r
         const classic = lab?.originalCamera
-        const rate = !classic && (r.rail || r.air) ? 16 : 10
-        const diff = r.yaw - follow
-        follow = tracking
-          ? follow + Math.atan2(Math.sin(diff), Math.cos(diff)) * (1 - Math.exp(-rate * dt))
-          : r.yaw
-        high = tracking ? high + (r.y - high) * (1 - Math.exp(-8 * dt)) : r.y
+        // Going up a curved wall and back down it, keep looking at the wall.
+        // Swinging round with the board would put the camera behind it.
+        const hold = tracking && (r.wall ? Math.cos(r.wall.phi) < -0.2 : !!r.board)
+        const diff = hold ? 0 : r.yaw - chase
+        const swing = Math.atan2(Math.sin(diff), Math.cos(diff))
+        const rate = r.original && Math.abs(swing) > 2 ? 5 : !classic && (r.rail || r.air) ? 16 : 10
+        chase = tracking ? chase + swing * (1 - Math.exp(-rate * dt)) : r.yaw
+        viewYaw = chase
+        const lookX = r.board ? Math.sin(chase) : Math.sin(r.yaw),
+          lookZ = r.board ? -Math.cos(chase) : -Math.cos(r.yaw)
+        high = tracking ? high + (r.y - high) * (1 - Math.exp((r.board ? -14 : -8) * dt)) : r.y
         const distance = (camera.aspect < 0.9 ? 5.1 : 4.4) + r.speed * 0.045
-        const x = r.x - distance * Math.sin(follow),
-          z = r.z + distance * Math.cos(follow)
+        const x = r.x - distance * Math.sin(chase),
+          z = r.z + distance * Math.cos(chase)
         // Clear the lip even when it falls between the rider and the camera.
         let clearance = 0
         for (let n = 1; n <= 8; n++) {
           const f = n / 8
-          const height = pier.height(r.x + (x - r.x) * f, r.z + (z - r.z) * f)
+          const height = heightAt(r.x + (x - r.x) * f, r.z + (z - r.z) * f)
           clearance = Math.max(clearance, r.y + 1 + (height + 0.45 - r.y - 1) / f)
         }
         // Shorten the chase arm when a deck or support separates it from the rider.
-        const y = Math.max(high + 2.35, pier.height(x, z) + 1.05, clearance)
-        const arm = bridge.cameraFraction(r.x, r.y + 1, r.z, x - r.x, y - r.y - 1, z - r.z)
+        const y = Math.max(high + 2.35, heightAt(x, z) + 1.05, clearance)
+        const block = park === 'pier' ? bridge : dockSurfaces
+        const arm = block.cameraFraction(r.x, r.y + 1, r.z, x - r.x, y - r.y - 1, z - r.z)
         camera.position.set(
           r.x + (x - r.x) * arm,
           r.y + 1 + (y - r.y - 1) * arm,
@@ -587,23 +843,28 @@ async function start() {
         )
         const lead = classic ? 3 : 1.8
         camera.lookAt(
-          r.x + dx * lead + Math.sin(follow) * (3 - lead),
+          r.x + lookX * lead + Math.sin(chase) * (3 - lead),
           high + 1.05,
-          r.z + dz * lead - Math.cos(follow) * (3 - lead),
+          r.z + lookZ * lead - Math.cos(chase) * (3 - lead),
         )
         if (time - lastHud > 0.05) {
           readout()
+          follow(run.trial)
+          if (bannerUntil && performance.now() > bannerUntil) banner('', '')
           lastHud = time
         }
       }
-      animate(time, run.original ? noChips : run.collected, camera.getWorldPosition(eye))
-      const shown = pose && r.fakie ? { ...pose, degrees: pose.degrees + 180 } : pose
-      const status = online(r, time, shown)
+      camera.getWorldPosition(eye)
+      sky.follow(eye)
+      if (park === 'pier') parks.pier!.update(time, run.original ? noChips : run.collected, eye)
+      else parks.dockyard!.update(time, run.ball!, run.trial, run.cables)
+      const posed = pose && r.fakie ? { ...pose, degrees: pose.degrees + 180 } : pose
+      const status = park === 'pier' ? online(r, time, posed) : 'SOLO'
       if (el('network').textContent !== status) el('network').textContent = status
       el('loading').hidden = true
     }
   }
-  world.registerSystem(SkateSystem)
+  game.registerSystem(SkateSystem)
 }
 start().catch((error) => {
   console.error(error)

@@ -4,7 +4,7 @@ import { Cable, atDistance, pathOf } from './rails.ts'
 
 // One instanced draw for all spans. The simulation supplies the exact
 // points used for grinding, including sag and any lateral deflection.
-export function drawCables(scene: T.Scene, templates: Cable[]) {
+export function drawCables(scene: T.Object3D, templates: Cable[]) {
   const count = templates.reduce((n, c) => n + c.points.length - 1, 0)
   const links = new T.InstancedMesh(
     new T.CylinderGeometry(0.074, 0.074, 1, 8),

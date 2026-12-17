@@ -28,20 +28,39 @@ The numbers come from reading World-CJfuMeBG.js in the supplied capture. The cod
 | Scoring | One combo for everything. Each repeat of the same trick loses 25%, down to 25%. It banks after 3.36 s of plain riding. No sun chips or multiplier. |
 | Rails | Raised rails need a jump. Cables pull toward 9 m/s instead of 12. |
 
-Multi-flips and somersaults rarely appear on the pier, because it has no tall drops. The tests use taller courses.
+## Dockyard · 3A.20–3A.21
+
+**Pause → Dockyard**, or add `?dockyard` to the URL. The layout is ours. The rules below are the reference's.
+
+| Feature | What it does |
+| --- | --- |
+| Vertical walls | Ride up, leave the lip 1.2° off the wall and come back down facing forward. Pops push up more than out. Climbing costs half on steep walls, and coming down pumps speed up to about 11 m/s. |
+| Spine | Within 30° of square, you lean just enough to land on the other side. Somersaults there are frontflips. |
+| Past vertical | Speed holds you on. Run out of it and you drop off. |
+| Big tricks | Double to quadruple flips, backflips and frontflips all come out of the half-pipe, spine and crane. |
+| Crane rail | Speeds up along its arm and throws a full jump. Ours tops out at 20 m/s. The reference's reaches 56 m/s in a much bigger level. |
+| Launch pad | Aims you at the tower. Speed going in decides how far you get, and 12 m/s is enough. Plays a Method, then a Judo. |
+| Fans | Lift you for 3.5 m, then you coast higher. |
+| Belts | Carry you at 2.25 m/s, up to the tower on one of them. |
+| Low gravity | Half the pull on the tower and below its waterfall. Jumps keep their full push. |
+
+**Goals.** Eight challenges, saved as you go. The gate run has 13 gates with 12 to 16 seconds for each leg, and all but two gates give a 5 m/s push. The points run needs 10,000 in 60 seconds, then asks you to beat yourself.
+
+**Landing nudge.** A jump can turn up to 10° to land on a nearby slope. It leaves rails, walls and slide boxes alone. This works on the pier too.
 
 ## Still different
 
-- **Vert air and riding past vertical.** Walls are limited to 60° and a height field. This is the next step.
-- **Climbing.** The reference cuts uphill gravity by 30–50%, and damps upward speed off shallow crests. Both affect how high a bowl throws you, so they belong with vert air.
+- **Curved corners.** Vertical walls are straight. The pier's bowls stay at 48° on a height field.
+- **Turning over the wall.** The reference can bend a vertical air sideways to find a better landing.
 - **Committing to a rail.** The reference turns the board onto its stance over the last 0.25 s. Here the stance is read at contact.
-- **Landing nudge.** The reference can turn a jump by up to 10° so it lands on a nearby slope. Here jumps only bend toward rails.
-- **Low ramps.** The reference pops straight up off kickers under about 1.6 m and can hold a jump through a dip. The pier's banks are taller.
-- **Surfaces.** No wind vents, targeted launches, conveyors or low gravity.
-- **Input.** No regular gamepads or swipe-up jump on touch.
+- **Dips.** The reference can hold a jump until you are out of a dip.
+- **Belts.** Ours bring you up to speed over half a second. There are no crates on them.
+- **Pads and fans.** Pads are flat panels or one ramp. A flat pad boosts whichever way you are going.
+- **Gamepad.** The right stick does not turn the camera.
+- **Headset.** The goals display is not drawn in VR.
 - **Animation.** Poses are procedural. A standing rider steps off beside the board.
 - **Clock.** 120 Hz here, 50 Hz there.
 
 ## For developers
 
-`src/original.ts` picks tricks and scores them. `Rider.original` turns on the movement rules in `src/skate.ts`. `new Run(start, false, false, true, seed)` starts a run whose random tricks repeat, and the ride lab saves that seed with each recording. See [the tests](../tests/original.test.mjs).
+`src/original.ts` picks tricks and scores them. `Rider.original` turns on the movement rules in `src/skate.ts`. `new Run(start, false, false, true, seed)` starts a run whose random tricks repeat, and the ride lab saves that seed with each recording. See [the Original tests](../tests/original.test.mjs) and [the Dockyard tests](../tests/dockyard.test.mjs).

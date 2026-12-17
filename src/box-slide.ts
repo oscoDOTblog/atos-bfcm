@@ -23,6 +23,10 @@ export class BoxSlide {
     this.name =
       name ?? (input.grab ? 'Primo' : input.manual || input.noseManual ? 'Nose Casper' : 'Casper')
   }
+  // Degrees turned this slide, whichever way.
+  get spun() {
+    return Math.abs(this.degrees)
+  }
   ride(turn: number, dt: number) {
     // The rider rotates around the board without steering the velocity.
     this.rate = clamp(this.rate * Math.exp(-dt) + turn * 900 * dt, -720, 720)
