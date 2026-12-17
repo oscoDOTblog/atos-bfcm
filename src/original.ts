@@ -102,6 +102,14 @@ export function slideName(stance: Hold, side: number, fakie: boolean) {
   return (forward === (stance === 'Bluntslide') ? 'Frontside ' : 'Backside ') + stance
 }
 
+// Keys build up to full steering in 0.1 s and let go slightly faster, so a tap
+// leans less than a hold.
+export function easeSteer(from: number, to: number, seconds: number) {
+  const rate = to && Math.sign(from) !== -Math.sign(to) ? 10 : 12
+  const most = rate * Math.min(0.1, Math.max(0, seconds))
+  return from + clamp(to - from, -most, most)
+}
+
 function random(seed: number) {
   let a = seed >>> 0
   return () => {
@@ -155,6 +163,9 @@ export class OriginalSession implements Session {
   private rail: Hold | null = null
   private dark = false
   private railName = ''
+  private railFakie = false
+  private bumps = 0
+  private plantedAt = 0
   private facing = { side: 1, shift: 0 }
   private straight: Hold | null = null
   private balance = 0
@@ -244,6 +255,7 @@ export class OriginalSession implements Session {
     else this.rail = this.straight = null
     if (!r.rail && !r.air) r.dark = this.dark = false
     const manual = this.manual(r, input)
+    r.balancing = manual ? r.balancing + step : 0
     if (!r.air && !r.box) {
       this.pose = {
         name: this.rail ?? (manual ? this.manualName : ''),
@@ -266,6 +278,7 @@ export class OriginalSession implements Session {
     const air = new Air()
     air.vert = r.takeoff === 'vert' || r.takeoff === 'spine'
     this.planted = false
+    this.plantedAt = 0
     return air
   }
 
@@ -358,8 +371,9 @@ export class OriginalSession implements Session {
     const left = this.left(r)
     const rail = r.railTarget
     air.age = r.air
-    if (r.wallTime && !this.planted) {
+    if (r.wallTime && !this.planted && (!this.plantedAt || r.air - this.plantedAt >= 1)) {
       this.planted = true
+      this.plantedAt = r.air
       air.parts.push({ name: 'Wallplant', turns: 1 })
       this.credit(air, 'Wallplant', 300)
     } else if (!r.wallTime) this.planted = false
@@ -504,8 +518,17 @@ export class OriginalSession implements Session {
   }
 
   private grind(r: Rider) {
-    if (this.rail && !r.newRail) return
+    if (this.rail && !r.newRail) {
+      // Sliding back down a rail turns a frontside slide backside.
+      if (r.fakie !== this.railFakie) {
+        this.railFakie = r.fakie
+        this.facing = { side: this.facing.side, shift: -this.facing.shift }
+        this.combo.last = this.railName = slideName(this.rail, this.facing.side, r.fakie)
+      }
+      return
+    }
     r.newRail = false
+    this.railFakie = r.fakie
     const coping = !!r.rail && 'coping' in r.rail && !!r.rail.coping
     const stance = this.dark ? 'Darkslide' : deckStance(r.deck)
     // One roll per flight, so a connected run keeps its stance.
@@ -536,6 +559,9 @@ export class OriginalSession implements Session {
     this.balance = held ? this.balance + step : 0
     if (!held) this.spent = false
     else if (!riding && this.balance > this.offGround && this.offGround > 0.05) this.spent = true
+    // Riding into a wall ends it too.
+    if (r.bumps !== this.bumps && held) this.spent = true
+    this.bumps = r.bumps
     if (this.spent) this.balance = 0
     return riding && !r.box && !r.standing && this.balance + 1e-9 >= 0.2
   }

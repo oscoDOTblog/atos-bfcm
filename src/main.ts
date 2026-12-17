@@ -18,6 +18,7 @@ import {
 import { bridge } from './bridge.ts'
 import { contact } from './terrain.ts'
 import { bankDelay, spinPoints, type TrickPose } from './tricks.ts'
+import { easeSteer } from './original.ts'
 import { Run } from './run.ts'
 import { skater } from './avatar.ts'
 import { buildPark } from './park.ts'
@@ -282,9 +283,16 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden && run.started && !menu.open && !inVR) pause()
 })
 let inVR = false
+let keySteer = 0,
+  steeredAt = 0
 function controls(session?: XRSession, headYaw = 0) {
   const held = (a: string, b: string) => Number(keys.has(a) || keys.has(b))
   let turn = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft')
+  if (run.original) {
+    const now = performance.now() / 1000
+    turn = keySteer = easeSteer(keySteer, turn, now - steeredAt)
+    steeredAt = now
+  }
   let push = (pushTap ? 1 : held('KeyW', 'ArrowUp')) - held('KeyS', 'ArrowDown')
   let trigger: XRInputSource | undefined
   let tracked = false

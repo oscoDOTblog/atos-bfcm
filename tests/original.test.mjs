@@ -2,12 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Run } from '../src/run.ts'
 import { Rider, step } from '../src/skate.ts'
-import { Cable } from '../src/rails.ts'
+import { Cable, atDistance } from '../src/rails.ts'
 import { Recording, replay } from '../src/replay.ts'
 import { stepOn } from '../src/motion.ts'
 import {
   OriginalSession,
   deckStance,
+  easeSteer,
   extraTurns,
   flipRate,
   multiple,
@@ -382,6 +383,242 @@ test('a stalled climb rolls back switch and low speed swings to the fall line', 
   for (let i = 0; i < 90; i++) side.tick()
   // The measured turn rate, integrated on its own, gives 2.39 radians.
   near(side.rider.yaw, 2.39, 0.08)
+})
+
+test('the brake does nothing on a rail and crouching still rolls onto one', () => {
+  const ride = (push) => {
+    const run = rolling(9, 5, { x: -9, z: 10, yaw: 0 })
+    for (let i = 0; i < 200 && !run.rider.rail; i++)
+      run.tick({ ...idle, crouch: i < 30, jump: i === 30 })
+    assert.ok(run.rider.rail)
+    for (let i = 0; i < 60; i++) run.tick({ ...idle, push })
+    assert.ok(run.rider.rail)
+    return run.rider.speed
+  }
+  assert.equal(ride(-1), ride(0))
+
+  const flush = rolling(8, 1, { x: -19, z: 53, yaw: 0 })
+  for (let i = 0; i < 120 && !flush.rider.rail; i++) flush.tick({ ...idle, crouch: true })
+  assert.equal(flush.rider.catchKind, 'roll')
+})
+
+test('a coping grind rolls into the bowl by itself below 5 m/s', () => {
+  const lip = course.pier.rails.find((r) => r.coping)
+  const start = atDistance(lip, 5, 1)
+  const ride = (input) => {
+    const run = rolling(7, 1, start)
+    Object.assign(run.rider, { y: start.y, yaw: start.yaw })
+    run.tick(idle)
+    assert.equal(run.rider.rail, lip)
+    let time = 0
+    while (!run.rider.tipping && run.rider.rail) {
+      run.tick(input)
+      time += step
+    }
+    assert.ok(run.rider.tipping)
+    while (run.rider.rail) run.tick(input)
+    assert.ok(!run.rider.air && run.rider.y < start.y - 0.1)
+    return time
+  }
+  // 7 to 5 m/s at 2 m/s². Steering or braking makes no difference.
+  near(ride(idle), 1, 0.1)
+  assert.equal(ride({ ...idle, turn: 1 }), ride(idle))
+  assert.equal(ride({ ...idle, push: -1 }), ride(idle))
+})
+
+test('jumps are not steered toward a coping', () => {
+  const lip = course.pier.rails.find((r) => r.coping)
+  const height = () => 0
+  const rail = (coping) => ({
+    rails: [
+      {
+        coping,
+        points: [
+          { x: 0.5, y: 0.4, z: 20 },
+          { x: 0.5, y: 0.4, z: -20 },
+        ],
+      },
+    ],
+  })
+  assert.ok(lip)
+  for (const coping of [false, true]) {
+    const s = scene({ height, ...rail(coping) }, 8)
+    s.tick(tap)
+    assert.equal(!!s.rider.railTarget, !coping)
+  }
+})
+
+test('a stall off a rail drops back the way the rider came', () => {
+  for (const side of [-1, 1]) {
+    const points = [
+      { x: 0, y: 0.4, z: 20 },
+      { x: 0, y: 0.4, z: -20 },
+    ]
+    const s = scene({ height: () => 0, rails: [{ points }] }, 2.5)
+    s.rider.x = side * 0.45
+    s.rider.yaw = side * -0.35
+    s.tick(tap)
+    while (s.rider.air) s.tick()
+    assert.ok(s.rider.rail)
+    while (s.rider.rail) s.tick()
+    while (s.rider.air) s.tick()
+    assert.ok(s.rider.x * side > 0.2, `came from ${side}, left to ${s.rider.x}`)
+  }
+})
+
+test('sliding back down a rail turns a frontside slide backside', () => {
+  const points = [
+    { x: 0, y: 0.4, z: 0 },
+    { x: 0, y: 8.4, z: -20 },
+  ]
+  const s = scene({ height: () => 0, rails: [{ points }] }, 0)
+  s.tick()
+  const { rider, session } = s
+  // Put the rider on the incline in a slide, as if from a short ollie.
+  Object.assign(rider, { z: -5, y: 2.4, speed: 6, vy: -1, air: 0.5, takeoff: 'roll' })
+  rider.boardSpin = Math.PI / 2
+  for (let i = 0; i < 60 && !rider.rail; i++) s.tick()
+  assert.ok(rider.rail)
+  const before = session.label
+  const { side, shift } = session.pose
+  assert.match(before, /^(Front|Back)side /)
+  const fakie = rider.fakie
+  while (rider.rail && rider.fakie === fakie) s.tick()
+  assert.ok(rider.rail, 'turned around on the rail')
+  assert.notEqual(session.label, before)
+  assert.equal(session.label.replace(/^\w+side/, ''), before.replace(/^\w+side/, ''))
+  assert.equal(session.pose.side, side)
+  assert.equal(session.pose.shift + shift, 0)
+})
+
+test('boost pads work in any direction and throw a higher jump', () => {
+  const top = (pad, yaw) => {
+    const boosts = pad ? [{ x: 0, z: 0 }] : []
+    const s = scene({ height: () => 0, boosts }, 8)
+    s.rider.yaw = yaw
+    s.tick()
+    if (pad) assert.ok(s.rider.speed > 8.3)
+    s.tick(tap)
+    let y = 0
+    while (s.rider.air) {
+      s.tick()
+      y = Math.max(y, s.rider.y)
+    }
+    return y
+  }
+  for (const yaw of [0, 2, Math.PI]) {
+    near(top(false, yaw), 0.8, 0.03)
+    // 4.5 m/s on top of the 5.88 m/s tap.
+    near(top(true, yaw), 10.376 ** 2 / (2 * 21.582), 0.05)
+  }
+})
+
+test('no kicks in a manual or just after landing', () => {
+  const s = scene({ height: () => 0 }, 5)
+  for (let i = 0; i < 480; i++) s.tick({ ...go, manual: true })
+  assert.ok(s.rider.speed < 3.5)
+
+  const hop = scene({ height: () => 0 }, 5)
+  hop.tick(tap)
+  while (hop.rider.air) hop.tick(go)
+  const landed = hop.rider.speed
+  for (let i = 0; i < 29; i++) hop.tick(go)
+  assert.ok(hop.rider.speed < landed)
+  for (let i = 0; i < 90; i++) hop.tick(go)
+  assert.ok(hop.rider.speed > landed + 1)
+})
+
+test('riding into a wall turns along it, keeps some pace and ends a manual', () => {
+  // Straight into the bridge support, square and at 45 degrees.
+  const square = rolling(9, 1, { x: 5.5, z: -8, yaw: 0 })
+  let manual = false
+  while (!square.rider.bumps) {
+    manual = square.tricks.pose.name === 'Manual'
+    square.tick({ ...idle, manual: true })
+  }
+  assert.ok(manual)
+  near(square.rider.speed, 4, 0.5)
+  near(Math.abs(square.rider.yaw), Math.PI / 2, 0.01)
+  advance(square, 60, { ...idle, manual: true })
+  assert.notEqual(square.tricks.pose.name, 'Manual')
+  assert.ok(Math.abs(square.rider.x - 5.5) > 1, 'rolled clear of the support')
+  assert.equal(square.rider.standing, false)
+
+  // Too slow to count as a hit.
+  const slow = rolling(1.5, 1, { x: 5.5, z: -11.5, yaw: 0 })
+  advance(slow, 120)
+  assert.equal(slow.rider.bumps, 0)
+})
+
+test('wallplants need a jump off the ground', () => {
+  for (const [takeoff, plants] of [
+    ['ollie', true],
+    ['ramp', true],
+    ['rail', false],
+    ['vert', false],
+  ]) {
+    const run = rolling(8, 4, { x: 5.5, z: -11.2, yaw: 0 })
+    run.tick(tap)
+    run.rider.takeoff = takeoff
+    let planted = false
+    while (run.rider.air) {
+      run.tick(idle)
+      planted ||= run.rider.wallTime > 0
+    }
+    assert.equal(planted, plants, takeoff)
+  }
+})
+
+test('a wallplant can land on a rail', () => {
+  const wall = {
+    floor() {},
+    cameraFraction: () => 1,
+    // One wall across the way at z = -3.
+    sweep: (x, y, z, dx, dy, dz) =>
+      dz < 0 && z + dz < -2.78
+        ? { fraction: Math.max(0, (z + 2.78) / -dz), nx: 0, ny: 0, nz: 1 }
+        : undefined,
+  }
+  const points = [
+    { x: 0, y: 0.3, z: -3 },
+    { x: 12, y: 0.3, z: 9 },
+  ]
+  const s = scene({ height: () => 0, surfaces: wall, rails: [{ points }] }, 8)
+  s.rider.yaw = Math.PI / 4
+  s.rider.x = -2.2
+  for (let i = 0; i < 31; i++) s.tick({ ...idle, crouch: true })
+  s.tick(tap)
+  assert.equal(s.rider.railTarget, undefined)
+  let planted = false
+  while (s.rider.air) {
+    s.tick()
+    planted ||= s.rider.wallTime > 0
+  }
+  assert.ok(planted)
+  assert.ok(s.rider.rail)
+})
+
+test('falling back onto a steep bank rolls down it', () => {
+  const s = scene({ height: (x, z) => Math.max(0, -z - 2) }, 6)
+  while (s.rider.y < 0.3) s.tick()
+  // The push off the wall cancels this speed, and the board turns in the air.
+  s.rider.speed = 4
+  s.tick(tap)
+  s.rider.boardSpin = 1.9
+  while (s.rider.air) s.tick()
+  const z = s.rider.z
+  for (let i = 0; i < 60; i++) s.tick()
+  assert.ok(s.rider.speed > 2 && s.rider.z > z + 0.3)
+})
+
+test('keyboard steering takes a tenth of a second to build', () => {
+  let turn = 0
+  for (let i = 0; i < 3; i++) turn = easeSteer(turn, 1, 1 / 60)
+  near(turn, 0.5)
+  for (let i = 0; i < 3; i++) turn = easeSteer(turn, 1, 1 / 60)
+  near(turn, 1)
+  near(easeSteer(turn, 0, 1 / 60), 0.8)
+  assert.equal(easeSteer(0.1, 0, 1), 0)
 })
 
 test('a wallplant rolls away switch, or turns around with steering', () => {
