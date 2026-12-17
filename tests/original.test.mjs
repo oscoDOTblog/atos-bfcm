@@ -11,9 +11,10 @@ import {
   extraTurns,
   flipRate,
   multiple,
+  slideName,
   somersaultTurns,
 } from '../src/original.ts'
-import { flips, grabs } from '../src/tricks.ts'
+import { Combo, flips, grabs } from '../src/tricks.ts'
 import * as course from '../src/course.ts'
 import tuning from '../docs/BFCM-tuning.json' with { type: 'json' }
 
@@ -199,18 +200,36 @@ test('sideways grinds come from real jumps, frontside and backside', () => {
       [45, 1.8, 'Bluntslide'],
       [45, 2.9, 'Noseslide'],
     ]) {
-      const { pose } = land(side, degrees, distance).session
+      const s = land(side, degrees, distance)
+      const { pose } = s.session
       const label = JSON.stringify([side, degrees, distance, pose])
       if (stance === 'straight') assert.ok(['50-50', '5-0', 'Nosegrind'].includes(pose.name), label)
       else {
         assert.equal(pose.name, stance, label)
         // Coming from the left the nose turns right, and the other way round.
         assert.equal(pose.side, side, label)
+        const front = side < 0 !== (stance === 'Bluntslide')
+        assert.equal(s.session.label, (front ? 'Frontside ' : 'Backside ') + stance, label)
+        assert.equal(s.session.combo.last, s.session.label)
         if (stance === 'Noseslide') assert.equal(pose.shift, side, label)
         if (stance === 'Bluntslide') assert.equal(pose.shift, -side, label)
       }
     }
   }
+})
+
+test('slide names follow the stance, and both directions repeat as one trick', () => {
+  assert.equal(slideName('Noseslide', -1, false), 'Frontside Noseslide')
+  assert.equal(slideName('Noseslide', -1, true), 'Backside Noseslide')
+  assert.equal(slideName('Bluntslide', 1, false), 'Frontside Bluntslide')
+  for (const name of ['50-50', '5-0', 'Nosegrind']) assert.equal(slideName(name, 1, false), name)
+
+  const combo = new Combo()
+  combo.hold('Noseslide', 1, 'Frontside Noseslide')
+  combo.hold(null)
+  combo.hold('Noseslide', 1, 'Backside Noseslide')
+  assert.equal(combo.last, 'Backside Noseslide')
+  near(combo.pending, 150 + 150 * 0.75)
 })
 
 test('raised rails need a jump and cables run at 9 m/s', () => {

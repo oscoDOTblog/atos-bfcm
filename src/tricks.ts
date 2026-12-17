@@ -81,13 +81,14 @@ export class Combo {
     this.credit(label, 100, label)
   }
 
-  hold(name: Hold | null, multiplier = 1) {
+  // The label can say more than the trick that repeats, such as its direction.
+  hold(name: Hold | null, multiplier = 1, label: string = name ?? '') {
     if (name === this.held) return
     this.held = name
     this.rate = 0
     if (!name) return
     const [start, rate] = holds[name]
-    this.add(name, start * multiplier)
+    this.add(label, start * multiplier, name)
     this.rate = rate * this.factor * multiplier
   }
 

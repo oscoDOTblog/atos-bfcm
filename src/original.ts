@@ -94,6 +94,14 @@ export function deckStance({ angle, offset, assisted, hop }: DeckContact) {
   return 'Boardslide'
 }
 
+// Sideways grinds are named by where the chest faces. Looking down the rail is
+// backside, except on a bluntslide, where it is frontside.
+export function slideName(stance: Hold, side: number, fakie: boolean) {
+  if (!['Boardslide', 'Noseslide', 'Bluntslide', 'Darkslide'].includes(stance)) return stance
+  const forward = side > 0 !== fakie
+  return (forward === (stance === 'Bluntslide') ? 'Frontside ' : 'Backside ') + stance
+}
+
 function random(seed: number) {
   let a = seed >>> 0
   return () => {
@@ -146,6 +154,7 @@ export class OriginalSession implements Session {
   private planted = false
   private rail: Hold | null = null
   private dark = false
+  private railName = ''
   private facing = { side: 1, shift: 0 }
   private straight: Hold | null = null
   private balance = 0
@@ -243,10 +252,11 @@ export class OriginalSession implements Session {
         degrees: 0,
         ...(this.rail ? this.facing : undefined),
       }
-      this.label = this.pose.name
+      this.label = this.rail ? this.railName : this.pose.name
     }
     if (r.box?.state === 'slide') c.hold(r.box.name)
-    else if (this.rail && !r.hanging) c.hold(this.rail, r.rail instanceof Cable ? 1.5 : 1)
+    else if (this.rail && !r.hanging)
+      c.hold(this.rail, r.rail instanceof Cable ? 1.5 : 1, this.railName)
     else c.hold(this.balance + 1e-9 >= 0.92 && manual ? this.manualName : null)
     if (r.box?.state === 'slide') this.spinBox(r)
     return c.tick(!!r.air || !!r.rail || !!r.box || manual)
@@ -508,6 +518,7 @@ export class OriginalSession implements Session {
     const lead = Math.sin(angle) > 0 ? 1 : -1
     const tip = this.rail === 'Noseslide' ? -1 : this.rail === 'Bluntslide' ? 1 : 0
     this.facing = { side: Math.cos(angle) < 0 ? lead : -lead, shift: lead * tip }
+    this.railName = slideName(this.rail, this.facing.side, r.fakie)
     r.grinding = this.rail === this.straight
   }
 

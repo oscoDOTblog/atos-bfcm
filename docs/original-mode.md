@@ -12,7 +12,7 @@ The numbers come from reading World-CJfuMeBG.js in the supplied capture. The cod
 | Late flip | Press again after 0.25 s with 0.30 s of air left. Pays 1.5×, once per flight. |
 | A / D in the air | Spins the board at up to 420°/s. The flight path does not bend. |
 | Straight grinds | 25% 50-50, 25% 5-0, 50% nosegrind, rolled once per grind. |
-| Sideways grinds | Past about 22° the deck takes the rail as a boardslide. Landing more than 0.30 m off center gives a noseslide if you come up short or a bluntslide if you overshoot. Coming from the other side, or spinning the other way, reverses the slide. As in the reference, the name on screen doesn't say frontside or backside, and there is no tailslide. Hops between rails stay straight up to 45°. |
+| Sideways grinds | Past about 22° the deck takes the rail as a boardslide. Landing more than 0.30 m off center gives a noseslide if you come up short or a bluntslide if you overshoot. Coming from the other side, or spinning the other way, reverses the slide. Names say frontside or backside, using the reference's own rule: facing down the rail is backside, or frontside on a bluntslide. The reference never shows this on screen. Both directions score as the same trick. There is no tailslide. Hops between rails stay straight up to 45°. |
 | Darkslide | A jump that would boardslide rolls over instead, with at least 0.36 s before contact. Coping picks a random boardslide, bluntslide or noseslide. |
 | Rail ends | A 0.2 m hop that counts as an ollie. |
 | Big air | Steep lips, spines and powered rails add a random grab after 0.85 s of flight, sometimes a somersault or a repeated flip. An ollie that lands at least 8.5 m lower always backflips. |
