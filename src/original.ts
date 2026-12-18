@@ -77,7 +77,14 @@ export function somersaultTurns(left: number) {
 
 // Trucks 0.243 m from the middle, wheels 0.1 m to each side. If neither
 // truck reaches the rail the deck or a tip takes it.
-export function deckStance({ angle, offset, assisted, hop }: DeckContact) {
+export function deckStance({
+  angle,
+  offset,
+  assisted,
+  hop,
+  stance,
+}: DeckContact): Hold | 'straight' {
+  if (stance) return stance as Hold | 'straight'
   const across = Math.sin(angle),
     along = Math.abs(Math.cos(angle))
   if (hop && along >= Math.SQRT1_2) return 'straight'
@@ -393,6 +400,10 @@ export class OriginalSession implements Session {
         if (this.rollsDark(r, rail.time)) air.dark = this.dark = r.dark = true
       }
     } else if (air.dark && !rail) air.dark = this.dark = r.dark = false
+    // A quarter second out, settle the grind. Copings pick their own.
+    const coping = rail && 'coping' in rail.rail && rail.rail.coping
+    if (rail && !coping && rail.time <= 0.25 + 1e-6 && !air.darkWait)
+      r.commitTo(deckStance(r.deckAhead(rail.time)))
     if (this.lateAsked && !air.flip && !air.dark && !air.tumble && !r.wallTime && left >= 0.3) {
       const flip = this.pick(flipNames)
       // Late flips may rush further than a fresh jump, but never past 1.75x.

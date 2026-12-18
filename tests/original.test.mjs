@@ -713,3 +713,32 @@ test('the other modes keep their own rules', () => {
   }
   assert.equal(new Run(open, true, true, true).flow, false, 'original mode has its own rider')
 })
+
+test('the grind is settled a quarter second out, and late spinning cannot change it', () => {
+  const points = [
+    { x: 0, y: 0.4, z: -3 },
+    { x: 0, y: 0.4, z: -30 },
+  ]
+  const ride = (early, late) => {
+    const s = scene({ height: () => 0, rails: [{ points }] }, 7, 3)
+    s.rider.x = -0.3
+    for (let i = 0; i < 20; i++) s.tick({ ...idle, crouch: true })
+    s.tick(tap)
+    let settled = ''
+    for (let i = 0; i < 200 && !s.rider.rail; i++) {
+      const left = s.rider.railTarget?.time ?? 9
+      s.tick({ ...idle, turn: left < 0.22 ? late : i < 15 ? early : 0 })
+      settled ||= s.rider.committed?.stance ?? ''
+    }
+    assert.ok(s.rider.rail)
+    return { settled, label: s.session.label, angle: s.rider.deck.angle }
+  }
+  for (const early of [-1.2, 0, 1.2]) {
+    const calm = ride(early, 0)
+    assert.ok(calm.settled)
+    for (const late of [-1, 1]) assert.deepEqual(ride(early, late), calm)
+    // Square or broadside, exactly.
+    near(Math.abs(calm.angle) % (Math.PI / 2), 0, 1e-6)
+  }
+  assert.notEqual(ride(-1.2, 0).label, ride(0, 0).label, 'spinning earlier still chooses')
+})

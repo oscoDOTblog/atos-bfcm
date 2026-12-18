@@ -66,15 +66,19 @@ const steer = (r, x, z) =>
   Math.max(-1, Math.min(1, 2.2 * wrap(Math.atan2(x - r.x, r.z - z) - r.yaw)))
 
 test('a curved wall maps onto its flat sheet and back', () => {
-  const wall = new Wall({ ...quarter, x: 3, z: 4, yaw: 0.7, sweep: 2 })
-  for (let s = 0.05; s < wall.reach; s += 0.1) {
-    const n = wall.normal(s),
-      p = wall.point(s, 2)
-    const l = wall.local({ x: p.x + n.x * 0.2, y: p.y + n.y * 0.2, z: p.z + n.z * 0.2 })
-    const at = wall.nearest(l.d, l.h)
-    near(at.s, s, 1e-9)
-    near(at.gap, 0.2, 1e-9)
-    near(l.t, 2, 1e-9)
+  // Straight, and rounded both ways round a corner.
+  for (const turn of [0, Math.PI / 2, -Math.PI / 3]) {
+    const wall = new Wall({ ...quarter, x: 3, z: 4, yaw: 0.7, sweep: 2, turn })
+    for (const t of [0, 2, wall.shape.length])
+      for (let s = 0.05; s < wall.reach; s += 0.1) {
+        const n = wall.normal(s, t),
+          p = wall.point(s, t)
+        const l = wall.local({ x: p.x + n.x * 0.2, y: p.y + n.y * 0.2, z: p.z + n.z * 0.2 })
+        const at = wall.nearest(l.d, l.h)
+        near(at.s, s, 1e-9)
+        near(at.gap, 0.2, 1e-9)
+        near(l.t, t, 1e-9)
+      }
   }
   // A straight drop onto the curve lands on it. The far side of a lip does not.
   const [front, back] = spineWalls(quarter)
@@ -551,4 +555,62 @@ test('ten minutes of random riding never jams, and the pier is unchanged', () =>
   const pier = new Run(undefined, false, false, true)
   assert.equal(pier.course.walls, undefined)
   assert.equal(pier.goals, undefined)
+})
+
+test('a rounded corner carries a rider round from one wall into the next', async () => {
+  const { wave, curl } = await import('../src/dockyard.ts')
+  // Ride the wave west along its face and on round the corner.
+  const { rider, tick } = scene({ walls: [wave, curl] }, 12)
+  Object.assign(rider, { x: -6, z: -49.5, yaw: -1 })
+  const seen = new Set()
+  let airs = 0
+  for (let i = 0; i < 600; i++) {
+    const was = rider.air
+    tick()
+    if (rider.wall) seen.add(rider.wall.on)
+    if (!was && rider.air) airs++
+    assert.ok(!rider.bail)
+  }
+  assert.ok(seen.has(wave) && seen.has(curl), 'rides both walls')
+  // It used to slip off past vertical and be caught again on the spot.
+  assert.ok(airs <= 3, `${airs} airs`)
+  // Straight up the half-pipe's rounded corner comes straight back down onto it.
+  const { nook } = await import('../src/dockyard.ts')
+  for (const a of [0.3, 0.8, 1.3]) {
+    const run = scene(dockyard, 12)
+    Object.assign(run.rider, { x: -30 - Math.cos(a), z: -22 - Math.sin(a), yaw: -Math.PI / 2 + a })
+    let from
+    for (let i = 0; i < 400 && !run.rider.air; i++) {
+      from = run.rider.wall?.on
+      run.tick()
+    }
+    assert.equal(run.rider.takeoff, 'vert')
+    assert.equal(from, nook)
+    for (let i = 0; i < 400 && run.rider.air; i++) run.tick()
+    assert.ok(run.rider.wall && !run.rider.bail, 'lands back on the corner')
+  }
+})
+
+test('a vertical air headed onto the deck past a wall end bends back toward the bowl', () => {
+  const wall = new Wall(quarter)
+  // Deck behind the wall and alongside its far end, at the lip's height.
+  const height = (x, z) => (z < -9.25 || (x > 20.05 && z < -6) ? wall.lip.h : 0)
+  const fly = (x) => {
+    const { rider, tick } = scene({ walls: [wall], height }, 13)
+    Object.assign(rider, { x, yaw: 0.5 })
+    while (!rider.air) tick()
+    const start = rider.air,
+      { airCurve, airPull, landingIn } = rider
+    let air = start
+    while (rider.air) ((air = rider.air), tick())
+    return { bent: !!airCurve || !!airPull, landingIn, air: air - start, rider }
+  }
+  // Mid-wall, the plain flight already comes back down onto the wall.
+  const middle = fly(0)
+  assert.ok(!middle.bent && middle.rider.wall)
+  // Near the end it would come down on the deck at the lip's height.
+  const end = fly(11)
+  assert.ok(end.bent)
+  near(end.air, end.landingIn, 0.03)
+  assert.ok(!end.rider.bail)
 })

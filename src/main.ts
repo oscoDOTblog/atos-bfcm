@@ -20,6 +20,8 @@ import { dockStarts, dockSurfaces, dockyard, skyline } from './dockyard.ts'
 import { buildDockyard } from './dockyard-view.ts'
 import { Trial, challenges, gateRun, pointsRun, type Progress, type Race } from './goals.ts'
 import { Flick, readPad, type PadState } from './input.ts'
+import { vrHud, type HudState } from './vr-hud.ts'
+import { FreeLook, offsetOf, orbitOf, stickPixelsFor } from './look.ts'
 import { contact } from './terrain.ts'
 import { bankDelay, spinPoints, type TrickPose } from './tricks.ts'
 import { easeSteer } from './original.ts'
@@ -438,6 +440,34 @@ document.addEventListener('visibilitychange', () => {
 // Original mode also jumps from the right half of a touchscreen.
 const flick = new Flick()
 const world = el('world')
+// Orbit the camera with a mouse drag or the wheel while standing still.
+const look = new FreeLook()
+let dragging: { id: number; x: number; y: number } | undefined
+world.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'mouse' || (e.button !== 0 && e.button !== 2)) return
+  if ((e.target as Element).tagName !== 'CANVAS') return
+  dragging = { id: e.pointerId, x: e.clientX, y: e.clientY }
+})
+addEventListener('pointermove', (e) => {
+  if (!dragging || e.pointerId !== dragging.id) return
+  look.drag(e.clientX - dragging.x, e.clientY - dragging.y)
+  dragging.x = e.clientX
+  dragging.y = e.clientY
+})
+addEventListener('pointerup', (e) => {
+  if (e.pointerType === 'mouse' && e.buttons === 0) dragging = undefined
+})
+addEventListener('blur', () => (dragging = undefined))
+world.addEventListener('contextmenu', (e) => e.preventDefault())
+world.addEventListener(
+  'wheel',
+  (e) => {
+    if ((e.target as Element).tagName !== 'CANVAS') return
+    e.preventDefault()
+    look.zoom(e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 800 : 1))
+  },
+  { passive: false },
+)
 world.addEventListener('pointerdown', (e) => {
   if (e.pointerType !== 'touch' || !run.original || menu.open) return
   if (e.clientX < innerWidth / 2 || !flick.down(e.pointerId, e.clientX, e.clientY, e.timeStamp))
@@ -576,6 +606,28 @@ function trickReadout() {
   const degrees = spinPoints(pose.degrees).degrees
   return (pose.name === 'Spin' && degrees ? '' : pose.name) + (degrees ? ' ' + degrees + '°' : '')
 }
+// The headset panel mirrors the page HUD.
+function headState(facing: number): HudState {
+  const text = (id: string) => (el(id).hidden ? '' : (el(id).textContent ?? ''))
+  const racing = !el('race').hidden
+  const g = run.trial?.race.gates[run.trial.next]
+  const line = el('line').hidden ? '' : text('lineLast') + '  ' + text('pending')
+  return {
+    score: run.score.toLocaleString(),
+    trick: text('feedback'),
+    line,
+    raceTime: racing ? text('raceTime') : '',
+    raceGoal: racing ? text('raceGoal') : '',
+    raceLeft: racing ? text('raceLeft') : '',
+    low: el('raceLeft').classList.contains('low'),
+    arrow:
+      racing && g && run.trial?.phase === 'running'
+        ? Math.atan2(g.x - run.rider.x, run.rider.z - g.z) - facing
+        : null,
+    kicker: text('bannerKicker'),
+    banner: el('banner').hidden ? '' : text('bannerText'),
+  }
+}
 function readout() {
   const r = run.rider
   el('speed').firstElementChild!.textContent = String(Math.round(r.speed * 3.6)).padStart(2, '0')
@@ -694,7 +746,7 @@ async function start() {
   if (await navigator.xr?.isSessionSupported('immersive-vr').catch(() => false)) {
     el('vr').hidden = false
     el('vr').onclick = () => {
-      restart(practiceMode(), run.start, undefined, parkOf(run))
+      restart(practiceMode(), run.start, undefined, parkOf(run), lastRace)
       game.launchXR()
     }
   }
@@ -702,6 +754,10 @@ async function start() {
     facing = new T.Vector3()
   let followed: Run['rider'] | undefined
   const noChips = new Set(tokens.keys())
+  // In the headset the HUD is a panel that follows the head.
+  const headHud = vrHud()
+  player.add(headHud.mesh)
+  let headYaw = 0
   let chase = 0,
     high = 0,
     stand = 0,
@@ -713,7 +769,11 @@ async function start() {
         followed = undefined
         inVR = renderer.xr.isPresenting
       }
-      if (!inVR) readGamepad()
+      if (!inVR) {
+        readGamepad()
+        if (pad && !menu.open)
+          look.drag(stickPixelsFor(pad.lookX, dt), stickPixelsFor(pad.lookY, dt))
+      }
       flick.rest(performance.now())
       if (!menu.open) {
         elapsed += Math.min(dt, 0.1)
@@ -809,6 +869,8 @@ async function start() {
         // A restart or recovery must not pan across the park. Keep a short
         // follow spring on rail bends and absorb the initial yaw snap.
         const tracking = run.started && followed === r
+        // Free look also works while waiting at the start, but not across a restart.
+        if (followed !== r) look.reset()
         followed = r
         const classic = lab?.originalCamera
         // Going up a curved wall and back down it, keep looking at the wall.
@@ -832,27 +894,49 @@ async function start() {
           const height = heightAt(r.x + (x - r.x) * f, r.z + (z - r.z) * f)
           clearance = Math.max(clearance, r.y + 1 + (height + 0.45 - r.y - 1) / f)
         }
+        let y = Math.max(high + 2.35, heightAt(x, z) + 1.05, clearance)
+        // Free look orbits the point the chase camera looks over.
+        const pivot = { x: r.x, y: high + 1.05, z: r.z }
+        const view = look.update(
+          dt,
+          orbitOf(x - pivot.x, y - pivot.y, z - pivot.z),
+          !r.air && !r.rail && !r.wall,
+          r.speed,
+        )
+        let [cx, cz] = [x, z]
+        if (look.active) {
+          const o = offsetOf(view.orbit)
+          cx = pivot.x + o.x
+          cz = pivot.z + o.z
+          y = Math.max(pivot.y + o.y, heightAt(cx, cz) + 0.4)
+        }
         // Shorten the chase arm when a deck or support separates it from the rider.
-        const y = Math.max(high + 2.35, heightAt(x, z) + 1.05, clearance)
         const block = park === 'pier' ? bridge : dockSurfaces
-        const arm = block.cameraFraction(r.x, r.y + 1, r.z, x - r.x, y - r.y - 1, z - r.z)
+        const arm = block.cameraFraction(r.x, r.y + 1, r.z, cx - r.x, y - r.y - 1, cz - r.z)
         camera.position.set(
-          r.x + (x - r.x) * arm,
+          r.x + (cx - r.x) * arm,
           r.y + 1 + (y - r.y - 1) * arm,
-          r.z + (z - r.z) * arm,
+          r.z + (cz - r.z) * arm,
         )
         const lead = classic ? 3 : 1.8
-        camera.lookAt(
-          r.x + lookX * lead + Math.sin(chase) * (3 - lead),
-          high + 1.05,
-          r.z + lookZ * lead - Math.cos(chase) * (3 - lead),
-        )
-        if (time - lastHud > 0.05) {
-          readout()
-          follow(run.trial)
-          if (bannerUntil && performance.now() > bannerUntil) banner('', '')
-          lastHud = time
+        const ahead = {
+          x: r.x + lookX * lead + Math.sin(chase) * (3 - lead),
+          z: r.z + lookZ * lead - Math.cos(chase) * (3 - lead),
         }
+        camera.lookAt(
+          ahead.x + (pivot.x - ahead.x) * view.focus,
+          pivot.y,
+          ahead.z + (pivot.z - ahead.z) * view.focus,
+        )
+      }
+      if (inVR) headYaw = headHud.follow(camera, dt)
+      else headHud.hide()
+      if (time - lastHud > 0.05) {
+        readout()
+        follow(run.trial)
+        if (bannerUntil && performance.now() > bannerUntil) banner('', '')
+        if (inVR) headHud.show(headState(headYaw))
+        lastHud = time
       }
       camera.getWorldPosition(eye)
       sky.follow(eye)

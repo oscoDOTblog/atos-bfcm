@@ -44,6 +44,9 @@ export interface WallShape {
   // Radians from flat to the top of the curve, then straight wall in metres.
   sweep: number
   rise?: number
+  // Radians the climbing heading turns from t = 0 to the far end, for a
+  // rounded corner. Positive wraps around the rider, as in a bowl.
+  turn?: number
 }
 
 export class Wall {
@@ -51,19 +54,26 @@ export class Wall {
   readonly arc: number
   readonly reach: number
   readonly lip: { d: number; h: number }
-  // Climbing direction and the direction of t, both level.
-  readonly out: Vec
-  readonly side: Vec
+  // Turn of the climbing heading per metre of foot, and the centre the foot
+  // curves around.
+  readonly bend: number
+  readonly centre?: { x: number; z: number }
   // The wall on the other side of a shared lip.
   back?: Wall
+  // Walls that carry on past t = 0 and past the far end, with the same profile.
+  before?: Wall
+  after?: Wall
   coping?: Rail
   constructor(shape: WallShape) {
     this.shape = shape
     const { yaw, radius, sweep, rise = 0 } = shape
     this.arc = radius * sweep
     this.reach = this.arc + rise
-    this.out = { x: Math.sin(yaw), y: 0, z: -Math.cos(yaw) }
-    this.side = { x: Math.cos(yaw), y: 0, z: Math.sin(yaw) }
+    this.bend = (shape.turn ?? 0) / shape.length
+    if (this.bend) {
+      const out = this.out(0)
+      this.centre = { x: shape.x - out.x / this.bend, z: shape.z - out.z / this.bend }
+    }
     const top = this.at(this.reach)
     this.lip = { d: top.d, h: top.h }
   }
@@ -81,39 +91,67 @@ export class Wall {
       slope,
     }
   }
+  // Heading that climbs the wall at t, and the climbing and t directions.
+  yaw(t: number) {
+    return this.shape.yaw + this.bend * t
+  }
+  out(t: number): Vec {
+    const yaw = this.yaw(t)
+    return { x: Math.sin(yaw), y: 0, z: -Math.cos(yaw) }
+  }
+  side(t: number): Vec {
+    const yaw = this.yaw(t)
+    return { x: Math.cos(yaw), y: 0, z: Math.sin(yaw) }
+  }
+  // Metres along the ground per unit of t at d out from the foot.
+  stretch(d: number) {
+    return Math.max(0.05, 1 + this.bend * d)
+  }
   world(d: number, t: number, h: number): Vec {
-    const { x, z } = this.shape
-    return {
-      x: x + this.out.x * d + this.side.x * t,
-      y: h,
-      z: z + this.out.z * d + this.side.z * t,
+    const out = this.out(t)
+    if (this.centre) {
+      const r = 1 / this.bend + d
+      return { x: this.centre.x + out.x * r, y: h, z: this.centre.z + out.z * r }
     }
+    const { x, z } = this.shape,
+      side = this.side(t)
+    return { x: x + out.x * d + side.x * t, y: h, z: z + out.z * d + side.z * t }
   }
   point(s: number, t: number) {
     const { d, h } = this.at(s)
     return this.world(d, t, h)
   }
   local(p: Vec) {
-    const x = p.x - this.shape.x,
-      z = p.z - this.shape.z
-    return {
-      d: x * this.out.x + z * this.out.z,
-      t: x * this.side.x + z * this.side.z,
-      h: p.y,
+    if (this.centre) {
+      const k = this.bend,
+        sign = Math.sign(k)
+      const x = (p.x - this.centre.x) * sign,
+        z = (p.z - this.centre.z) * sign
+      // The out direction through p, measured from the middle of the corner.
+      const middle = this.yaw(this.shape.length / 2),
+        yaw = Math.atan2(x, -z),
+        from = Math.atan2(Math.sin(yaw - middle), Math.cos(yaw - middle))
+      return { d: sign * Math.hypot(x, z) - 1 / k, t: this.shape.length / 2 + from / k, h: p.y }
     }
+    const x = p.x - this.shape.x,
+      z = p.z - this.shape.z,
+      out = this.out(0),
+      side = this.side(0)
+    return { d: x * out.x + z * out.z, t: x * side.x + z * side.z, h: p.y }
   }
-  normal(s: number): Vec {
+  normal(s: number, t: number): Vec {
     const slope = this.slope(s)
-    return along({ x: 0, y: Math.cos(slope), z: 0 }, -Math.sin(slope), this.out)
+    return along({ x: 0, y: Math.cos(slope), z: 0 }, -Math.sin(slope), this.out(t))
   }
   // Unit direction of travel on the sheet. Zero climbs, positive turns right.
-  heading(s: number, phi: number): Vec {
-    const slope = this.slope(s)
-    const up = along({ x: 0, y: Math.sin(slope), z: 0 }, Math.cos(slope), this.out)
+  heading(s: number, phi: number, t: number): Vec {
+    const slope = this.slope(s),
+      out = this.out(t)
+    const up = along({ x: 0, y: Math.sin(slope), z: 0 }, Math.cos(slope), out)
     return along(
       { x: up.x * Math.cos(phi), y: up.y * Math.cos(phi), z: up.z * Math.cos(phi) },
       Math.sin(phi),
-      this.side,
+      this.side(t),
     )
   }
   // Nearest place on the sheet, and the gap to it on the rider's side.
@@ -201,4 +239,26 @@ export function eulerOf({ up, nose }: Attitude) {
   }
   const right = cross(nose, up)
   return { pitch, yaw: Math.atan2(nose.x, -nose.z), roll: Math.atan2(right.y, up.y) }
+}
+
+// The far end of one wall runs straight on into the start of the next.
+export function joinWalls(first: Wall, next: Wall) {
+  first.after = next
+  next.before = first
+}
+
+// Where a rider who has ridden off either end of a wall carries on, if a
+// joined wall is there: the overshoot is kept in metres at that height.
+export function carryOn(wall: Wall, s: number, t: number) {
+  const { length } = wall.shape
+  if (t > length && wall.after) {
+    const next = wall.after,
+      metres = (t - length) * wall.stretch(wall.at(s).d)
+    return { wall: next, t: metres / next.stretch(next.at(s).d) }
+  }
+  if (t < 0 && wall.before) {
+    const back = wall.before,
+      metres = t * wall.stretch(wall.at(s).d)
+    return { wall: back, t: back.shape.length + metres / back.stretch(back.at(s).d) }
+  }
 }

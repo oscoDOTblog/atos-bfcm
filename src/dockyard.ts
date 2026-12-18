@@ -1,7 +1,7 @@
 import { BufferGeometry, Color, Float32BufferAttribute } from 'three'
 import { MeshSurfaces } from './mesh.ts'
 import { Cable, type Rail } from './rails.ts'
-import { Wall, spineWalls, type Vec } from './vert.ts'
+import { Wall, joinWalls, spineWalls, type Vec } from './vert.ts'
 import { margin } from './box-slide.ts'
 import { clamp, type Course } from './skate.ts'
 
@@ -44,11 +44,39 @@ export const wave = new Wall({
   radius: 4.2,
   sweep: (115 * Math.PI) / 180,
 })
-const walls = [west, east, bay, wave]
+// The wave's west end curls round a bowl corner into a wall that faces east.
+const cornerRadius = 4
+export const curl = new Wall({
+  x: wave.shape.x - cornerRadius,
+  z: wave.shape.z + cornerRadius,
+  yaw: -quarter,
+  length: (cornerRadius * Math.PI) / 2,
+  radius: wave.shape.radius,
+  sweep: wave.shape.sweep,
+  turn: quarter,
+})
+joinWalls(curl, wave)
+// The half-pipe's west wall rounds its north-west corner.
+export const nook = new Wall({
+  ...west.shape,
+  x: west.shape.x,
+  z: trench.north,
+  length: (cornerRadius * Math.PI) / 2,
+  turn: quarter,
+})
+joinWalls(west, nook)
+const walls = [west, nook, east, bay, wave, curl]
 
+// One lip along walls joined end to end, or shared by the two sides of a spine.
 function coping(...on: Wall[]): Rail {
-  const [a, b] = [0, on[0].shape.length].map((t) => on[0].point(on[0].reach, t))
-  const rail: Rail = { coping: true, walls: on, points: [a, b] }
+  const run = on[0].back ? [on[0]] : on
+  const points = run.flatMap((wall, i) => {
+    const pieces = Math.max(1, Math.ceil(Math.abs(wall.shape.turn ?? 0) / 0.1))
+    return Array.from({ length: pieces + 1 }, (_, j) =>
+      wall.point(wall.reach, (wall.shape.length * j) / pieces),
+    ).slice(i ? 1 : 0)
+  })
+  const rail: Rail = { coping: true, walls: on, points }
   for (const wall of on) wall.coping = rail
   return rail
 }
@@ -148,7 +176,11 @@ function solids() {
       : sweep > 1.6
         ? wall.shape.radius + 1.2
         : wall.lip.d + deckDepth
+    // Rounded walls are cut into strips along t.
+    const strips = Math.max(1, Math.ceil(Math.abs(wall.shape.turn ?? 0) / 0.1))
+    const cuts = Array.from({ length: strips + 1 }, (_, i) => (length * i) / strips)
     for (const t of [0, length]) {
+      if ((t ? wall.after : wall.before) !== undefined) continue
       const n = 14
       for (let i = 0; i < n; i++) {
         const p = wall.at((wall.reach * i) / n),
@@ -159,19 +191,22 @@ function solids() {
           wall.world(depth, t, q.h),
           wall.world(q.d, t, q.h),
         ]
-        face(t ? quad.reverse() : quad, wall === wave ? coral : ink)
+        face(t ? quad.reverse() : quad, wall === wave || wall === curl ? coral : ink)
       }
     }
     if (wall.back) continue
     const { d, h } = wall.lip
-    const [a, b, c, e] = [
-      wall.world(d, 0, h),
-      wall.world(d, length, h),
-      wall.world(depth, length, h),
-      wall.world(depth, 0, h),
-    ]
-    face([a, b, c, e], wall === wave ? gold : blue)
-    face([e, c, wall.world(depth, length, 0), wall.world(depth, 0, 0)], ink)
+    for (let i = 0; i < strips; i++) {
+      const [t0, t1] = [cuts[i], cuts[i + 1]]
+      const [a, b, c, e] = [
+        wall.world(d, t0, h),
+        wall.world(d, t1, h),
+        wall.world(depth, t1, h),
+        wall.world(depth, t0, h),
+      ]
+      face([a, b, c, e], wall === wave || wall === curl ? gold : blue)
+      face([e, c, wall.world(depth, t1, 0), wall.world(depth, t0, 0)], ink)
+    }
   }
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
@@ -222,7 +257,7 @@ export const dockyard: Course = {
   halfLength: 70,
   minZ: -70,
   rails: [
-    coping(west),
+    coping(west, nook),
     coping(east, bay),
     ...flags,
     arc,

@@ -49,6 +49,9 @@ export class Flick {
 
 export interface PadState {
   turn: number
+  // Right stick, -1 to 1.
+  lookX: number
+  lookY: number
   up: boolean
   down: boolean
   jump: boolean
@@ -60,13 +63,15 @@ type Pad = { axes: readonly number[]; buttons: readonly { pressed: boolean }[] }
 // Standard layout. The left stick or D-pad steers, pushes and brakes. The face
 // buttons, shoulders and triggers all jump, except Y, which resets.
 export function readPad(pad: Pad, before?: PadState): PadState {
-  const [x = 0, y = 0] = pad.axes
+  const [x = 0, y = 0, lookX = 0, lookY = 0] = pad.axes
   const on = (i: number) => !!pad.buttons[i]?.pressed
   // Once a direction is held it takes less to keep it.
   const held = (value: number, was?: boolean) => value > (was ? 0.3 : 0.5)
   const arrows = Number(on(15)) - Number(on(14))
   return {
     turn: arrows || (Math.abs(x) > 0.12 ? x : 0),
+    lookX,
+    lookY,
     up: on(12) || held(-y, before?.up),
     down: on(13) || held(y, before?.down),
     jump: [0, 1, 2, 4, 5, 6, 7].some(on),

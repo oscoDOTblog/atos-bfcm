@@ -13,6 +13,8 @@ import {
   tower,
   trench,
   wave,
+  curl,
+  nook,
 } from './dockyard.ts'
 import { gateRadius, type Ball, type Trial } from './goals.ts'
 import { drawRails } from './park.ts'
@@ -48,6 +50,15 @@ function ground() {
     middle = (trench.south + trench.north) / 2
   box(g, blue, -30, 0.006, middle, 8, 0.012, length)
   box(g, cream, -30, 0.012, middle, 0.25, 0.014, length)
+  // On round into the rounded corner.
+  shape(
+    g,
+    new T.CircleGeometry(1 / nook.bend, 20, Math.PI / 2, Math.PI / 2),
+    blue,
+    nook.centre!.x,
+    0.006,
+    nook.centre!.z,
+  ).rotation.x = -Math.PI / 2
   const { west, south } = lowGravity
   box(
     g,
@@ -168,7 +179,7 @@ function curve(wall: Wall, low: number, high: number) {
     colors: number[] = []
   const rows = 18,
     { length } = wall.shape
-  const columns = Math.round(length / 2)
+  const columns = Math.max(Math.round(length / 2), Math.ceil(Math.abs(wall.shape.turn ?? 0) / 0.1))
   const tone = new T.Color()
   for (let i = 0; i < rows; i++)
     for (let j = 0; j < columns; j++) {
@@ -418,13 +429,20 @@ export function buildDockyard(scene: T.Scene) {
   solid.castShadow = solid.receiveShadow = true
   root.add(solid, ground())
   for (const wall of dockyard.walls!)
-    root.add(wall === wave ? curve(wall, 0x167b91, 0x22b3c4) : curve(wall, blue, 0x3f82ee))
+    root.add(
+      wall === wave || wall === curl
+        ? curve(wall, 0x167b91, 0x22b3c4)
+        : curve(wall, blue, 0x3f82ee),
+    )
   // Lips, and a glowing pad on the kicker.
   const trim = new T.Group()
   for (const wall of dockyard.walls!) {
-    const a = wall.point(wall.reach, 0),
-      b = wall.point(wall.reach, wall.shape.length)
-    pole(trim, gold, [a.x, a.y, a.z], [b.x, b.y, b.z], 0.07)
+    const pieces = Math.max(1, Math.ceil(Math.abs(wall.shape.turn ?? 0) / 0.1))
+    for (let i = 0; i < pieces; i++) {
+      const a = wall.point(wall.reach, (wall.shape.length * i) / pieces),
+        b = wall.point(wall.reach, (wall.shape.length * (i + 1)) / pieces)
+      pole(trim, gold, [a.x, a.y, a.z], [b.x, b.y, b.z], 0.07)
+    }
   }
   const middle = (kicker.north + kicker.south) / 2
   const steep = Math.atan2(kicker.top - kicker.rise, kicker.to - kicker.bend)

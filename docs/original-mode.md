@@ -14,6 +14,7 @@ The numbers come from reading World-CJfuMeBG.js in the supplied capture. The cod
 | Straight grinds | 25% 50-50, 25% 5-0, 50% nosegrind, rolled once per grind. |
 | Sideways grinds | Past about 22° the deck takes the rail as a boardslide. Landing more than 0.30 m off center gives a noseslide if you come up short or a bluntslide if you overshoot. Coming from the other side, or spinning the other way, reverses the slide. Names say frontside or backside, using the reference's own rule: facing down the rail is backside, or frontside on a bluntslide. The reference never shows this on screen. Both directions score as the same trick. There is no tailslide. Hops between rails stay straight up to 45°. |
 | Darkslide | A jump that would boardslide rolls over instead, with at least 0.36 s before contact. Coping picks a random boardslide, bluntslide or noseslide. |
+| Committing | 0.25 s before a rail, the grind is picked from where the board will point at contact, and the board turns onto it. Spinning after that changes nothing. |
 | On a rail | The brake and steering do nothing until you jump. A stall drops you back on the side you came from. Sliding back down an incline turns a frontside slide backside. You can roll onto a flush rail while crouched. |
 | Coping | Jumps are not steered toward it, so the board has to reach it. Heading into the bowl passes over it. A grind that slows to 5 m/s rolls into the bowl by itself. |
 | Rail ends | A 0.2 m hop that counts as an ollie. |
@@ -37,6 +38,8 @@ The numbers come from reading World-CJfuMeBG.js in the supplied capture. The cod
 | Vertical walls | Ride up, leave the lip 1.2° off the wall and come back down facing forward. Pops push up more than out. Climbing costs half on steep walls, and coming down pumps speed up to about 11 m/s. |
 | Spine | Within 30° of square, you lean just enough to land on the other side. Somersaults there are frontflips. |
 | Past vertical | Speed holds you on. Run out of it and you drop off. |
+| Rounded corners | The half-pipe's west wall turns its north-west corner, and the wave curls round a bowl corner at its west end. Riding along a corner holds you on as well. |
+| Bending an air | A vertical air that would come down behind its wall tries turning 15° to 135° back toward the bowl, then a pull back over it, and keeps whichever lands best. |
 | Big tricks | Double to quadruple flips, backflips and frontflips all come out of the half-pipe, spine and crane. |
 | Crane rail | Speeds up along its arm and throws a full jump. Ours tops out at 20 m/s. The reference's reaches 56 m/s in a much bigger level. |
 | Launch pad | Aims you at the tower. Speed going in decides how far you get, and 12 m/s is enough. Plays a Method, then a Judo. |
@@ -46,18 +49,20 @@ The numbers come from reading World-CJfuMeBG.js in the supplied capture. The cod
 
 **Goals.** Eight challenges, saved as you go. The gate run has 13 gates with 12 to 16 seconds for each leg, and all but two gates give a 5 m/s push. The points run needs 10,000 in 60 seconds, then asks you to beat yourself.
 
+**Camera.** Standing still, drag with the mouse, roll the wheel or push the gamepad's right stick to look round the rider. Riding off swings the camera back behind you over 0.9 s.
+
+**Headset.** A panel below your view shows the score, the current line, the race clock and an arrow to the next gate. It follows your head when you turn more than about 20°.
+
 **Landing nudge.** A jump can turn up to 10° to land on a nearby slope. It leaves rails, walls and slide boxes alone. This works on the pier too.
 
 ## Still different
 
-- **Curved corners.** Vertical walls are straight. The pier's bowls stay at 48° on a height field.
-- **Turning over the wall.** The reference can bend a vertical air sideways to find a better landing.
-- **Committing to a rail.** The reference turns the board onto its stance over the last 0.25 s. Here the stance is read at contact.
+- **Bowls.** The pier's bowls stay at 48° on a height field. Only the Dockyard has vertical walls and rounded corners.
+- **Bending an air.** The reference also tries small tilts of the takeoff and checks a bowl's coping. Ours tries the turns and pulls only.
 - **Dips.** The reference can hold a jump until you are out of a dip.
 - **Belts.** Ours bring you up to speed over half a second. There are no crates on them.
 - **Pads and fans.** Pads are flat panels or one ramp. A flat pad boosts whichever way you are going.
-- **Gamepad.** The right stick does not turn the camera.
-- **Headset.** The goals display is not drawn in VR.
+- **Headset.** The panel has not been tried on a Quest.
 - **Animation.** Poses are procedural. A standing rider steps off beside the board.
 - **Clock.** 120 Hz here, 50 Hz there.
 

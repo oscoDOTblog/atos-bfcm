@@ -1,5 +1,13 @@
 import { BoxSlide, onBox, type SlideBox, type BoxMove } from './box-slide.ts'
-import { contact, floorAt, predict, rollSpeed, slopeGravity, type Surfaces } from './terrain.ts'
+import {
+  contact,
+  floorAt,
+  predict,
+  rollSpeed,
+  slopeGravity,
+  type Landing,
+  type Surfaces,
+} from './terrain.ts'
 // Metres, seconds. A heading of zero travels down -Z. No render or input dependencies.
 import {
   Cruise,
@@ -44,6 +52,7 @@ import {
   turnTo,
   unit,
   wallHit,
+  carryOn,
   type Attitude,
   type Vec,
 } from './vert.ts'
@@ -135,7 +144,14 @@ function withoutCoping(track: Course) {
 // How the current flight began. Original mode picks automatic tricks from it.
 export type Takeoff = 'roll' | 'ollie' | 'ramp' | 'vert' | 'spine' | 'rail' | 'drive' | 'pad'
 // How the deck met a rail. Angles and offsets are relative to rail travel.
-export type DeckContact = { angle: number; offset: number; assisted: boolean; hop: boolean }
+export type DeckContact = {
+  angle: number
+  offset: number
+  assisted: boolean
+  hop: boolean
+  // Chosen in the air, a quarter second out.
+  stance?: string
+}
 // Original mode rests off the board below this speed while braking.
 const standSpeed = 1.12
 const standSlope = Math.cos((29.8 * Math.PI) / 180)
@@ -150,6 +166,35 @@ export class Rider {
   // The session rolls the next box stance and holds spin during somersaults.
   boxMove?: BoxMove
   spinLocked = false
+  // Original: 0.25 s from a rail the grind is chosen and the board turns onto
+  // it. The angle is from the rail's line, and spin keys stop counting.
+  committed?: { stance: string; angle: number }
+  commitTo(stance: string) {
+    const plan = this.approach
+    if (!plan || this.committed) return
+    const angle = this.deckAhead(plan.time).angle
+    this.committed = {
+      stance,
+      angle:
+        stance === 'straight'
+          ? Math.PI * Math.round(angle / Math.PI)
+          : (Math.sign(Math.sin(angle)) || 1) * (Math.PI / 2),
+    }
+  }
+  // A smooth turn that arrives 0.05 s before contact, at up to 1080°/s.
+  private turnIntoCommit() {
+    const plan = this.approach!
+    const line = atDistance(plan.rail, plan.distance, plan.sign).yaw
+    const a = wrap(this.committed!.angle - (this.yaw + this.boardSpin - line))
+    const o = Math.max(plan.time - 0.05, step),
+      c = this.spinRate
+    const l = (3 * a - 2 * c * o) / (o * o),
+      u = (c * o - 2 * a) / (o * o * o)
+    const most = 6 * Math.PI * step
+    const turn = clamp(c * step + l * step * step + u * step ** 3, -most, most)
+    this.spinRate = turn / step
+    this.boardSpin += turn
+  }
   dark = false
   pops = 0
   // Set on every catch. The session clears it once it has picked a stance.
@@ -444,10 +489,153 @@ export class Rider {
     return (3 * gravity) / this.g
   }
   private foresee(track: Course) {
+    if (this.airCurve || this.airPull)
+      return (this.ahead = this.curvedLanding(track, this.airCurve, this.airPull))
     const vx = this.speed * Math.sin(this.yaw),
       vz = -this.speed * Math.cos(this.yaw)
     const { x, y, z } = this
     return (this.ahead = predict(track, x, y, z, vx, this.vy, vz, this.reach, this.g, !this.board))
+  }
+
+  // Original: a vertical air that would come down behind its wall bends back
+  // over the bowl. It turns about the up axis at airCurve radians a second, or
+  // is pulled straight back toward the bowl.
+  airCurve = 0
+  airPull?: { x: number; z: number }
+  // Where a bent flight comes down. Only floors and curved walls count, as off
+  // a wall the rider starts above its deck.
+  private curvedLanding(
+    track: Course,
+    rate: number,
+    pull?: { x: number; z: number },
+  ): (Landing & { normal: Vec; v: Vec }) | undefined {
+    const dt = step,
+      turn = rate * dt
+    let { x, y, z } = this,
+      { x: vx, y: vy, z: vz } = this.velocity()
+    for (let time = 0; time < this.reach; time += dt) {
+      if (turn)
+        [vx, vz] = [
+          vx * Math.cos(turn) - vz * Math.sin(turn),
+          vz * Math.cos(turn) + vx * Math.sin(turn),
+        ]
+      if (pull) ((vx += pull.x * dt), (vz += pull.z * dt))
+      const next = { x: x + vx * dt, y: y + (vy - (this.g * dt) / 2) * dt, z: z + vz * dt }
+      vy -= this.g * dt
+      const v = { x: vx, y: vy, z: vz }
+      const hit = wallHit(track.walls, { x, y, z }, next)
+      if (hit) {
+        const p = hit.wall.point(hit.s, hit.t)
+        return {
+          time: time + hit.fraction * dt,
+          ...p,
+          blocked: false,
+          on: hit,
+          normal: hit.wall.normal(hit.s, hit.t),
+          v,
+        }
+      }
+      const floor = floorAt(track, next.x, next.z, y + 0.05)
+      if (vy < 0 && next.y <= floor) {
+        const e = 0.25,
+          dx =
+            floorAt(track, next.x + e, next.z, floor + 0.3) -
+            floorAt(track, next.x - e, next.z, floor + 0.3),
+          dz =
+            floorAt(track, next.x, next.z + e, floor + 0.3) -
+            floorAt(track, next.x, next.z - e, floor + 0.3),
+          normal = unit({ x: -dx, y: 4 * e, z: -dz })
+        return { time: time + dt, x: next.x, y: floor, z: next.z, blocked: false, normal, v }
+      }
+      ;({ x, y, z } = next)
+    }
+  }
+
+  // Original: +1 for coming down lower and over the bowl, below zero for
+  // coming down behind the wall, -1 for a level deck at the same height.
+  private bowlSide(land: Vec, normal: Vec, bowl: Vec) {
+    const r = (land.x - this.x) * bowl.x + (land.z - this.z) * bowl.z
+    const dropped = this.y - land.y > 0.5
+    if (r < -0.3) return -1 - Math.min(1, (-0.3 - r) / 10)
+    return !dropped && normal.y > 0.9 ? -1 : dropped ? 1 : 0
+  }
+
+  // Original: a vertical air headed behind its wall tries turning 15° to 90°
+  // back toward the bowl, then up to 135°, then a pull back over the bowl,
+  // and keeps whichever lands best.
+  private bend(track: Course, from: Wall) {
+    this.airCurve = 0
+    this.airPull = undefined
+    const out = from.out(from.local(this).t),
+      bowl = { x: -out.x, y: 0, z: -out.z }
+    const score = (land: ReturnType<Rider['curvedLanding']>, own: boolean, turn = 0) => {
+      if (!land) return -Infinity
+      if (Math.abs(turn) > (145 * Math.PI) / 180) return -Infinity
+      const { v, normal } = land
+      if (normal.y < -0.3) return -Infinity
+      const into = -dot(v, normal),
+        speed = Math.max(Math.hypot(v.x, v.y, v.z), 1e-3),
+        along =
+          Math.hypot(v.x + normal.x * into, v.y + normal.y * into, v.z + normal.z * into) / speed
+      const side = this.bowlSide(land, normal, bowl)
+      const ramp =
+        side >= 0 &&
+        normal.y <= Math.cos((15 * Math.PI) / 180) &&
+        normal.y >= Math.cos((60 * Math.PI) / 180)
+      return (
+        (own ? 150 : 0) +
+        200 * along -
+        20 * Math.max(0, into) +
+        1000 * Math.min(1, land.time / 0.4) +
+        (ramp ? 300 : 0) +
+        200 * side
+      )
+    }
+    const own = this.curvedLanding(track, 0)
+    if (own && this.bowlSide(own, own.normal, bowl) >= 0) return
+    const level = { x: this.speed * Math.sin(this.yaw), z: -this.speed * Math.cos(this.yaw) }
+    if (Math.hypot(level.x, level.z) <= 0.5) return
+    // The way round that turns the level motion toward the bowl.
+    const twist = (5 * Math.PI) / 180
+    const turned = level.x * Math.cos(twist) - level.z * Math.sin(twist),
+      turnedZ = level.z * Math.cos(twist) + level.x * Math.sin(twist)
+    const sign = turned * bowl.x + turnedZ * bowl.z > level.x * bowl.x + level.z * bowl.z ? 1 : -1
+    const time = own ? own.time : Math.max(0.3, (2 * Math.max(this.vy, 0)) / this.g)
+    let best = score(own, true),
+      rate = 0,
+      pull: { x: number; z: number } | undefined,
+      found = false
+    const tryTurn = (degrees: number) => {
+      const total = (sign * degrees * Math.PI) / 180
+      let r = total / time,
+        land = this.curvedLanding(track, r)
+      // Fit the rate so the whole turn happens by the time it lands.
+      for (let i = 0; i < 2 && land && Math.abs(r * land.time - total) > 1; i++)
+        land = this.curvedLanding(track, (r = total / land.time))
+      const value = score(land, false, land ? r * land.time : total)
+      if (land && value > -Infinity && this.bowlSide(land, land.normal, bowl) > 0) found = true
+      if (value > best) ((best = value), (rate = r), (pull = undefined))
+    }
+    for (let degrees = 15; degrees <= 90; degrees += 15) tryTurn(degrees)
+    for (let degrees = 105; degrees <= 135 && !found; degrees += 15) tryTurn(degrees)
+    const away = -(level.x * bowl.x + level.z * bowl.z)
+    for (let extra = 1; extra <= 4 && !found; extra++) {
+      const a = (2 * (Math.max(away, 0) * time + extra)) / (time * time)
+      if (a > 12) break
+      const p = { x: bowl.x * a, z: bowl.z * a },
+        land = this.curvedLanding(track, 0, p),
+        value = score(land, false)
+      if (land && value > -Infinity && this.bowlSide(land, land.normal, bowl) > 0) found = true
+      if (value > best) ((best = value), (rate = 0), (pull = p))
+    }
+    if (!rate && !pull) return
+    this.airCurve = rate
+    this.airPull = pull
+    const land = this.curvedLanding(track, rate, pull)
+    if (!land) return
+    this.ahead = land
+    this.duration = this.air + land.time
+    this.landingIn = land.time
   }
 
   // Follow the actual flight, keeping the original line while it is reachable.
@@ -533,6 +721,8 @@ export class Rider {
     this.turned = 0
     this.takeoffY = this.highY = this.y
     this.launched = undefined
+    this.airCurve = 0
+    this.airPull = undefined
     if (this.original) {
       this.g = gravity * this.weight
       this.leaveBelt()
@@ -790,9 +980,9 @@ export class Rider {
       this.landingIn = hit && !hit.blocked ? hit.time : null
       if (hit?.on) {
         // Meet a curved wall nose up or nose down, whichever way it is crossed.
-        const { wall, s } = hit.on
+        const { wall, s, t } = hit.on
         const slope = Math.min(1.3, wall.slope(s)),
-          off = this.yaw + this.boardSpin - wall.shape.yaw
+          off = this.yaw + this.boardSpin - wall.yaw(t)
         this.targetPitch = Math.atan(Math.tan(slope) * Math.cos(off))
         this.targetRoll = -Math.atan(Math.tan(slope) * Math.sin(off))
       } else if (hit && !hit.blocked) {
@@ -1182,9 +1372,20 @@ export class Rider {
     | undefined {
     if (!('walls' in rail && rail.walls)) return lipFace(track, foot)
     // On a spine, fall back to the side the rider came from.
-    const sideOf = (w: Wall) =>
-      -(w.out.x * Math.cos(foot.yaw) + w.out.z * Math.sin(foot.yaw)) > 0 ? 1 : -1
-    const wall = rail.walls.find((w) => sideOf(w) === this.railFrom) ?? rail.walls[0]
+    const sideOf = (w: Wall) => {
+      const out = w.out(w.local(foot).t)
+      return -(out.x * Math.cos(foot.yaw) + out.z * Math.sin(foot.yaw)) > 0 ? 1 : -1
+    }
+    // A lip that runs round a corner has a wall for each stretch.
+    const here = (w: Wall) => {
+      const t = w.local(foot).t
+      return t >= -0.01 && t <= w.shape.length + 0.01
+    }
+    const wall =
+      rail.walls.find((w) => sideOf(w) === this.railFrom && here(w)) ??
+      rail.walls.find((w) => sideOf(w) === this.railFrom) ??
+      rail.walls.find(here) ??
+      rail.walls[0]
     const s = wall.reach - 0.3,
       t = clamp(wall.local(foot).t, 0, wall.shape.length)
     return {
@@ -1243,7 +1444,7 @@ export class Rider {
     const drop = 4 + 0.25 * Math.sqrt(24 * face.slope)
     if (face.on) {
       const { wall, s, t } = face.on
-      const way = Math.sin(this.yaw - wall.shape.yaw) > 0 ? 1 : -1
+      const way = Math.sin(this.yaw - wall.yaw(t)) > 0 ? 1 : -1
       this.ignoredRail = this.rail
       this.rail = null
       this.recentRail = 0.75
@@ -1502,7 +1703,9 @@ export class Rider {
       offset: planned ? this.railMiss : lateral,
       assisted: planned,
       hop: this.railFlight,
+      stance: planned ? this.committed?.stance : undefined,
     }
+    this.committed = undefined
     this.newRail = true
     const switched = this.original && Math.cos(turn) < 0
     if (switched) this.fakie = !this.fakie
@@ -1632,7 +1835,10 @@ export class Rider {
       if (input.spin) this.spinButton = true
       // A dedicated spin commits immediately. Steering feathers the rotation.
       const maxRate = (420 * Math.PI) / 180
-      if (this.original) {
+      if (!this.approach) this.committed = undefined
+      if (this.original && this.committed && !this.board) {
+        this.turnIntoCommit()
+      } else if (this.original) {
         this.spinRate += (this.spinKey() - this.spinRate) * (1 - Math.exp(-step * response))
         this.turned += this.spinRate * step
         if (this.board) this.orient(track)
@@ -1642,7 +1848,7 @@ export class Rider {
         this.spinRate +=
           (clamp(input.turn, -1, 1) * maxRate - this.spinRate) * (1 - Math.exp(-step * response))
       }
-      if (!this.board) this.boardSpin += this.spinRate * step
+      if (!this.board && !this.committed) this.boardSpin += this.spinRate * step
       if (this.squaring) {
         const off = this.boardSpin - Math.PI * Math.round(this.boardSpin / Math.PI)
         const most = 3 * Math.PI * step
@@ -1865,6 +2071,8 @@ export class Rider {
       this.quick = false
       this.move = null
       this.launched = undefined
+      this.airCurve = 0
+      this.airPull = undefined
     }
   }
 
@@ -1945,7 +2153,7 @@ export class Rider {
     const score = (hit: typeof own, speed: number, yaw: number, vy: number) => {
       if (!hit || hit.blocked) return -Infinity
       let n: Vec
-      if (hit.on) n = hit.on.wall.normal(hit.on.s)
+      if (hit.on) n = hit.on.wall.normal(hit.on.s, hit.on.t)
       else {
         const { pitch, roll } = contact(track, hit.x, hit.y, hit.z, 0)
         n = unit({ x: -Math.tan(roll), y: 1, z: Math.tan(pitch) })
@@ -2138,8 +2346,8 @@ export class Rider {
   private place() {
     const { on, s, t, phi } = this.wall!
     Object.assign(this, on.point(s, t))
-    this.yaw = on.shape.yaw + phi
-    this.board = { up: on.normal(s), nose: on.heading(s, phi) }
+    this.yaw = on.yaw(t) + phi
+    this.board = { up: on.normal(s, t), nose: on.heading(s, phi, t) }
     this.pitch = Math.asin(clamp(this.board.nose.y, -1, 1))
     this.roll = 0
   }
@@ -2147,7 +2355,7 @@ export class Rider {
     if (this.rail || this.box) return false
     for (const wall of walls) {
       const { d, t, h } = wall.local(this)
-      const off = this.yaw - wall.shape.yaw
+      const off = this.yaw - wall.yaw(t)
       if (d <= 0 || d > 0.6 || h > 0.15 || !wall.covers(t) || Math.cos(off) < 0.02) continue
       this.mount(wall, d, t, this.speed * Math.cos(off), this.speed * Math.sin(off))
       return true
@@ -2167,7 +2375,7 @@ export class Rider {
     const slope = on.slope(w.s)
     w.phi += this.steerWheels(steer)
     w.phi += this.swing(w.phi, slope)
-    this.yaw = on.shape.yaw + w.phi
+    this.yaw = on.yaw(w.t) + w.phi
     const up = Math.cos(w.phi)
     const pitch = Math.asin(clamp(Math.sin(slope) * up, -1, 1))
     this.propel(track, input, pitch, Math.cos(slope))
@@ -2186,18 +2394,23 @@ export class Rider {
           (1 - ease(7.5, 11.25, this.speed)) *
           (1 - Math.min(1, 2 * Math.abs(this.lean)))
     // Past vertical, only speed holds the rider on.
-    const held = slopeGravity * this.weight * Math.cos(slope) + (this.speed * up) ** 2 * bend
+    // A rounded corner holds a rider who is riding along it too.
+    const corner = on.bend / on.stretch(on.at(w.s).d)
+    const held =
+      slopeGravity * this.weight * Math.cos(slope) +
+      (this.speed * up) ** 2 * bend +
+      (this.speed * Math.sin(w.phi)) ** 2 * corner * Math.sin(slope)
     const leave = (popped: boolean) => {
-      const heading = on.heading(w.s, w.phi)
+      const heading = on.heading(w.s, w.phi, w.t)
       const v = { x: heading.x * this.speed, y: heading.y * this.speed, z: heading.z * this.speed }
-      this.fly(track, v, on.normal(w.s), popped)
+      this.fly(track, v, on.normal(w.s, w.t), popped)
     }
     if (this.buffered || held < -1) {
       leave(!!this.buffered)
       return
     }
     w.s += this.speed * up * step
-    w.t += this.speed * Math.sin(w.phi) * step
+    w.t += (this.speed * Math.sin(w.phi) * step) / on.stretch(on.at(w.s).d)
     const rail = on.coping
     if (
       rail &&
@@ -2214,6 +2427,13 @@ export class Rider {
       const sign = Math.cos(this.yaw - atDistance(rail, distance, 1).yaw) < 0 ? -1 : 1
       this.wall = this.board = undefined
       this.latch({ rail, distance, sign, kind: 'coping' })
+      return
+    }
+    const onward = w.s <= on.reach ? carryOn(on, w.s, w.t) : undefined
+    if (onward) {
+      w.on = onward.wall
+      w.t = onward.t
+      this.place()
       return
     }
     if (w.s > on.reach || !on.covers(w.t)) {
@@ -2245,7 +2465,8 @@ export class Rider {
       if (v.y > 0) v.y += kick * 0.45 * n
       this.buffered = 0
     }
-    const hanging = up.y < -0.2
+    // Past vertical, a rider who comes off falls away rather than going up.
+    const hanging = up.y < -0.02
     let face = dot(v, out),
       vert = false
     const side = { x: v.x - out.x * face, z: v.z - out.z * face }
@@ -2279,13 +2500,17 @@ export class Rider {
     if (from) this.spineOver = vert ? from.back && from : undefined
     this.wall = undefined
     if (this.spineOver) this.transfer(track)
+    if (from && vert && this.takeoff === 'vert') this.bend(track, from)
   }
 
   // Straight up a spine, lean just far enough to come down on the other side.
   private spineOver?: Wall
   private transfer(track: Course) {
     const from = this.spineOver!
-    const { back, out, side, lip } = from
+    const { back, lip } = from,
+      spot = from.local(this).t,
+      out = from.out(spot),
+      side = from.side(spot)
     if (!back || (this.vy > 0 && this.y < lip.h - 0.02)) return
     this.spineOver = undefined
     if (this.vy <= 0 || this.approach) return
@@ -2314,6 +2539,8 @@ export class Rider {
       )
       if (hit?.on?.wall !== back || lip.h - hit.y < 0.3) continue
       this.setVelocity(way)
+      this.airCurve = 0
+      this.airPull = undefined
       this.ahead = hit
       this.duration = this.air + hit.time
       this.landingIn = hit.time
@@ -2326,6 +2553,11 @@ export class Rider {
   }
 
   private soar() {
+    if (this.airCurve) this.yaw += this.airCurve * step
+    if (this.airPull) {
+      const v = this.velocity()
+      this.setVelocity({ x: v.x + this.airPull.x * step, y: v.y, z: v.z + this.airPull.z * step })
+    }
     const { x, y, z } = this.velocity()
     this.x += x * step
     this.y += (y - (this.g * step) / 2) * step
@@ -2347,7 +2579,7 @@ export class Rider {
     turnBoard(board, spin)
     const left = Math.max(0, this.landingIn ?? this.duration - this.air)
     const on = this.ahead?.on
-    const normal = on ? on.wall.normal(on.s) : { x: 0, y: 1, z: 0 }
+    const normal = on ? on.wall.normal(on.s, on.t) : { x: 0, y: 1, z: 0 }
     const landing = this.velocity()
     landing.y -= this.g * left
     const away = turnTo(board, unit(along(landing, -dot(landing, board.up), board.up)))
@@ -2417,16 +2649,17 @@ export class Rider {
     if (!hit) return false
     v.y -= this.g * step * hit.fraction
     const { wall, s, t } = hit
-    const up = wall.normal(s),
-      climb = wall.heading(s, 0)
+    const up = wall.normal(s, t),
+      climb = wall.heading(s, 0, t),
+      side = wall.side(t)
     const rise = dot(v, climb),
-      across = dot(v, wall.side)
+      across = dot(v, side)
     const nose = this.board?.nose ?? {
       x: Math.sin(this.yaw + this.boardSpin) * Math.cos(this.pitch),
       y: Math.sin(this.pitch),
       z: -Math.cos(this.yaw + this.boardSpin) * Math.cos(this.pitch),
     }
-    const facing = Math.atan2(dot(nose, wall.side), dot(nose, climb))
+    const facing = Math.atan2(dot(nose, side), dot(nose, climb))
     const flight = this.air
     this.compression = clamp(-dot(v, up) / 12)
     const turn = wrap(facing - Math.atan2(across, rise))
@@ -2441,6 +2674,8 @@ export class Rider {
     this.boardSpin = this.gripTime = this.sinceLanding = this.grace = 0
     this.touchdown = flight >= 0.1 ? 0.3 : 0
     this.approach = this.railPick = this.hop = this.launched = this.spineOver = undefined
+    this.airCurve = 0
+    this.airPull = undefined
     this.spineFrom = undefined
     this.planted = this.locked = this.quick = false
     this.move = null
