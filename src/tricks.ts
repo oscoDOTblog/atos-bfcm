@@ -16,10 +16,11 @@ const holds = {
   Nosegrind: [100, 104],
   Noseslide: [150, 125],
   Tailslide: [150, 125],
+  Bluntslide: [150, 125],
 } as const
-type Hold = keyof typeof holds
+export type Hold = keyof typeof holds
 type RailMove = Exclude<Hold, 'Manual' | 'Nose manual' | 'Casper' | 'Nose Casper' | 'Primo'>
-const flips = {
+export const flips = {
   Kickflip: 200,
   Hardflip: 300,
   '360 Flip': 400,
@@ -27,7 +28,7 @@ const flips = {
   'Varial Kickflip': 300,
   Impossible: 350,
 }
-const grabs = {
+export const grabs = {
   Indy: 200,
   Method: 250,
   'Nose Grab': 250,
@@ -39,8 +40,8 @@ const grabs = {
   Crossbone: 300,
   'Tuck Knee': 300,
 }
-type Flip = keyof typeof flips
-type Grab = keyof typeof grabs
+export type Flip = keyof typeof flips
+export type Grab = keyof typeof grabs
 
 // Keep fractions until the bank. An entry takes its repeat factor once,
 // even when the player continues to earn points over many physics ticks.
@@ -68,19 +69,26 @@ export class Combo {
     this.credit(name, value, key)
   }
 
+  // Another trick in the same flight. It repeats on its own but is not a
+  // separate move in the line.
+  part(name: string, value: number, key: string) {
+    this.credit(name, value, key)
+  }
+
   slideTurn(halfTurn: number) {
     if (!this.held) return
     const label = this.held + ' + ' + halfTurn * 180 + '°'
     this.credit(label, 100, label)
   }
 
-  hold(name: Hold | null, multiplier = 1) {
+  // The label can say more than the trick that repeats, such as its direction.
+  hold(name: Hold | null, multiplier = 1, label: string = name ?? '') {
     if (name === this.held) return
     this.held = name
     this.rate = 0
     if (!name) return
     const [start, rate] = holds[name]
-    this.add(name, start * multiplier)
+    this.add(label, start * multiplier, name)
     this.rate = rate * this.factor * multiplier
   }
 
@@ -88,6 +96,11 @@ export class Combo {
     this.pending += this.rate * step
     this.idle = busy || this.held || !this.count ? 0 : this.idle + step
     if (this.idle + 1e-9 < bankDelay) return 0
+    return this.bank()
+  }
+
+  // Cash in the open line early.
+  bank() {
     const value = Math.round(this.pending)
     this.clear()
     return value
@@ -116,7 +129,28 @@ function selectGrab({ turn, push, manual }: Controls): Grab {
   return turn < -0.4 ? 'Method' : turn > 0.4 ? 'Nose Grab' : 'Indy'
 }
 
-export type TrickPose = { name: string; phase: number; degrees: number }
+export type TrickPose = {
+  name: string
+  phase: number
+  degrees: number
+  // Deck rotations so far, when a flip turns more than once.
+  turns?: number
+  // Sideways grinds. Which way the nose turns, positive to the left, and which
+  // side of the rail the middle of the board sits on, positive to the right.
+  side?: number
+  shift?: number
+  // Body rotation in radians, positive for a backflip.
+  somersault?: number
+}
+export interface Session {
+  combo: Combo
+  pose: TrickPose
+  label?: string
+  landed: (move: string, value: number) => void
+  filter?(r: Rider, input: Controls): Controls
+  // Returns a newly banked score.
+  tick(r: Rider, input: Controls): number
+}
 
 // One air sequence can include a flip, a grab and a spin. Only completed
 // actions are credited, once, at the actual surface or rail contact.
@@ -197,7 +231,7 @@ class Flight {
   }
 }
 
-export class TrickSession {
+export class TrickSession implements Session {
   combo = new Combo()
   pose: TrickPose = { name: '', phase: 0, degrees: 0 }
   private flight?: Flight

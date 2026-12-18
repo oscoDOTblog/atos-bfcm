@@ -1,13 +1,17 @@
 import { clamp, gravity } from './motion.ts'
 import type { Course } from './skate.ts'
 import { floorAt, predict } from './terrain.ts'
+import type { Wall } from './vert.ts'
 
 type Point = { x: number; y: number; z: number }
 export type Rail =
   | { x: number; start: number; end: number; y: number }
   | {
+      name?: string
       points: Point[]
       coping?: boolean
+      // Curved walls that share this lip.
+      walls?: Wall[]
       drive?: { from: number; speed: number; acceleration: number }
     }
   | Cable
@@ -194,6 +198,8 @@ export type Approach = {
   vy: number
   vx: number
   vz: number
+  // Uncorrected landing offset, positive to the right of travel along the rail.
+  miss: number
 }
 
 // Require usable runout across joins, including on the far side of a curve.
@@ -226,7 +232,7 @@ function turnCost(alignment: number) {
 // perpendicular velocity, so the projected crossing time stays the same.
 export function planRail(
   track: Course,
-  origin: Point,
+  origin: Point & { g?: number },
   vx: number,
   vy: number,
   vz: number,
@@ -239,7 +245,7 @@ export function planRail(
   forecast?: Cable,
   reach = 1,
 ) {
-  const { x, y, z } = origin
+  const { x, y, z, g = gravity } = origin
   const speed = Math.hypot(vx, vz)
   if (speed < 1) return
   let best: Approach | undefined
@@ -256,16 +262,16 @@ export function planRail(
       // the moving frame of the incline. Never add lift during flight.
       const rise = s.grade * along
       const height = s.a.y + s.grade * initial - y
-      const apex = Math.max(0, vy - rise) ** 2 / (2 * gravity) - height
+      const apex = Math.max(0, vy - rise) ** 2 / (2 * g) - height
       let launch = vy
       if (lift && vy > 0 && apex < 0.3 && height > 0 && !('coping' in rail && rail.coping)) {
-        if (0.1 - apex > 0.6 + (Math.max(0, rise) * vy) / gravity) continue
-        launch = Math.max(vy, rise + Math.sqrt(2 * gravity * (height + 0.3)))
+        if (0.1 - apex > 0.6 + (Math.max(0, rise) * vy) / g) continue
+        launch = Math.max(vy, rise + Math.sqrt(2 * g * (height + 0.3)))
       }
       const relative = launch - rise
-      const disc = relative ** 2 - 2 * gravity * height
+      const disc = relative ** 2 - 2 * g * height
       if (disc < -1e-9) continue
-      const time = (relative + Math.sqrt(Math.max(0, disc))) / gravity
+      const time = (relative + Math.sqrt(Math.max(0, disc))) / g
       if (time <= 0 || time < earliest || time > 2.5) continue
       const u = initial + time * along
       if (u < 0 || u > s.span) continue
@@ -287,11 +293,11 @@ export function planRail(
         az = vz - change * s.ux
       if (
         p.y <= floorAt(track, p.x, p.z, p.y + 0.15) ||
-        predict(track, x, y, z, ax, launch, az, time)
+        predict(track, x, y, z, ax, launch, az, time, g)
       )
         continue
       if (!clearRunout(track, geometry, distance, sign)) continue
-      best = { rail, sign, distance, time, vx: ax, vz: az, vy: launch }
+      best = { rail, sign, distance, time, vx: ax, vz: az, vy: launch, miss: sign * miss }
       cost = rank
     }
   }

@@ -22,10 +22,17 @@ const grips: Record<string, [number, number, number, number]> = {
 }
 export function skater(jacket = 0xff4525) {
   const root = new T.Group(),
+    tumble = new T.Group(),
     spin = new T.Group(),
     body = new T.Group(),
     deck = new T.Group()
-  root.add(spin)
+  // Somersaults turn about the hips.
+  const hips = 0.85
+  root.add(tumble)
+  tumble.position.y = hips
+  tumble.add(spin)
+  // Lean along or across the rail after turning the board.
+  spin.rotation.order = 'ZXY'
   spin.add(body, deck)
   const arms = [new T.Group(), new T.Group()]
   deck.position.y = 0.12
@@ -96,10 +103,18 @@ export function skater(jacket = 0xff4525) {
       roll = 0,
       degrees = 0,
       railBlend = 1,
+      {
+        turns = clamp(phase),
+        somersault = 0,
+        stand = 0,
+        side = 1,
+        shift = trick === 'Noseslide' ? 1 : trick === 'Tailslide' ? -1 : 0,
+      } = {},
     ) {
       root.position.set(x, y, z)
       root.rotation.set(pitch, -yaw, roll - lean * 0.18, 'YXZ')
       const t = clamp(phase)
+      tumble.rotation.x = somersault
       const inverted = trick === 'Casper' || trick === 'Nose Casper'
       const primo = trick === 'Primo'
       const grip = grips[trick]
@@ -112,37 +127,44 @@ export function skater(jacket = 0xff4525) {
         trick === 'Backside 360'
           ? t * Math.PI * 2
           : slide && trick !== '50-50' && !manual
-            ? (railBlend * Math.PI) / 2
+            ? (side * railBlend * Math.PI) / 2
             : 0
       spin.rotation.y = twist - (degrees * Math.PI) / 180
       // Keep the rear wheels down while the rider shifts weight toward the tail.
-      spin.position.x =
-        trick === 'Noseslide' ? 0.32 * railBlend : trick === 'Tailslide' ? -0.32 * railBlend : 0
+      spin.position.x = slide ? 0.32 * shift * railBlend : 0
       spin.rotation.x = inverted ? tilt * 0.22 * t : manual ? tilt * 0.26 : 0
-      spin.position.y = inverted ? 0.06 * t : primo ? 0.045 * t : manual ? 0.095 : 0
+      // A bluntslide stands the board up on its tail.
+      const blunt = slide && trick === 'Bluntslide' ? 0.3 * railBlend : 0
+      spin.rotation.z = blunt * shift
+      const lift = inverted ? 0.06 * t : primo ? 0.045 * t : manual ? 0.095 : 0.32 * blunt
+      spin.position.y = lift - hips
       body.scale.y = 1 - 0.18 * crouch - 0.42 * grab
-      body.position.y = pop * 0.32 + 0.19 * (1 - body.scale.y)
+      // Standing riders step off behind the deck with both feet down.
+      body.position.x = -0.36 * stand
+      body.position.y = pop * 0.32 + 0.19 * (1 - body.scale.y) - 0.15 * stand
       body.rotation.x = manual ? -tilt * 0.08 : trick === 'Nose Grab' ? -0.3 * grab : 0
       body.rotation.z = -lean * 0.13 - grab * 0.28
       arms[0].rotation.set(-0.85 * grab, 0, 0)
       arms[1].rotation.set(grab * 0.92, 0, -0.5 * grab)
       deck.rotation.set(
-        pop * 0.21 + (grip?.[3] ?? 0) * grab + (trick.endsWith('Impossible') ? t * Math.PI * 2 : 0),
+        pop * 0.21 +
+          (grip?.[3] ?? 0) * grab +
+          (trick.endsWith('Impossible') ? turns * Math.PI * 2 : 0),
         /shove|shuv|360 flip/i.test(trick)
-          ? t * Math.PI * 2
+          ? turns * Math.PI * 2
           : /hardflip/i.test(trick)
-            ? t * Math.PI
+            ? turns * Math.PI
             : /varial/i.test(trick)
-              ? -t * Math.PI
+              ? -turns * Math.PI
               : 0,
         inverted
           ? Math.PI * t
           : primo
             ? Math.PI * 0.5 * t
             : trick === 'Darkslide'
-              ? railBlend * Math.PI
+              ? (slide ? Math.max(t, railBlend) : t) * Math.PI
               : /flip/i.test(trick)
-                ? t * Math.PI * 2
+                ? turns * Math.PI * 2
                 : (grip?.[2] ?? 0) * grab,
         'YXZ',
       )

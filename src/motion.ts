@@ -105,3 +105,32 @@ export class Cruise {
     return riding && input === 0 && speed < this.target - 0.5 ? 1 : input
   }
 }
+
+// Original mode starts from a standing rider who runs onto the board. Two
+// measured strokes: the run up to 0.77 s, then a full push from 0.55 to 0.90 s.
+const run = [
+  [0, 0],
+  [0.067, 0.36],
+  [0.125, 1.44],
+  [0.15, 2.52],
+  [0.208, 3.48],
+  [0.233, 3.6],
+  [0.367, 3.6],
+  [0.417, 4.68],
+]
+const runEnd = 0.767
+export const stepOnEnd = 0.9
+// No ordinary stroke until the second one has rolled out.
+export const stepOnRoll = 1.3
+export function stepOn(speed: number, time: number, dt: number) {
+  const now = time + dt
+  if (time < runEnd) {
+    const i = run.findIndex(([t]) => t >= now)
+    const [t1, v1] = run[i < 0 ? run.length - 1 : Math.max(1, i)]
+    const [t0, v0] = i < 0 ? [0, v1] : run[Math.max(1, i) - 1]
+    const pace = v0 + (v1 - v0) * clamp((now - t0) / (t1 - t0))
+    speed = Math.max(speed, pace * clamp(now / 0.15))
+  }
+  const push = (t: number) => clamp((t - 0.55) / 0.35)
+  return speed + 3.447 * (push(now) - push(time))
+}

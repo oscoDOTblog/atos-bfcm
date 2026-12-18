@@ -19,8 +19,13 @@ export class BoxSlide {
   private rate = 0
   private degrees = 0
   private elapsed = 0
-  constructor(input: Controls) {
-    this.name = input.grab ? 'Primo' : input.manual || input.noseManual ? 'Nose Casper' : 'Casper'
+  constructor(input: Controls, name?: BoxMove) {
+    this.name =
+      name ?? (input.grab ? 'Primo' : input.manual || input.noseManual ? 'Nose Casper' : 'Casper')
+  }
+  // Degrees turned this slide, whichever way.
+  get spun() {
+    return Math.abs(this.degrees)
   }
   ride(turn: number, dt: number) {
     // The rider rotates around the board without steering the velocity.

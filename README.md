@@ -4,7 +4,7 @@ An original arcade skatepark for browser and experimental WebXR play. Built with
 
 ![A skater at the starting line on Sunset Pier](docs/sunset-pier.jpg)
 
-[Phase roadmap](docs/roadmap.md) · [Skating changes and replay lab](docs/physics-v2.md) · [Mechanics audit](docs/rail-feel.md) · [Physics and gameplay analysis](docs/BFCM-physics-and-gameplay.md) · [Tuning and test cases](docs/BFCM-tuning.json)
+[Phase roadmap](docs/roadmap.md) · [Original mode](docs/original-mode.md) · [Skating changes and replay lab](docs/physics-v2.md) · [Mechanics audit](docs/rail-feel.md) · [Physics and gameplay analysis](docs/BFCM-physics-and-gameplay.md) · [Tuning and test cases](docs/BFCM-tuning.json)
 
 ## Rail playground
 
@@ -46,6 +46,16 @@ See [playground tests](tests/playground.test.mjs), [flow tests](tests/flow.test.
 ## Flow rider on the pier · 3A.18
 
 Open **Pause → Flow rider** or add `?flow` to the URL to skate Sunset Pier with the playground's Flow rider. The choice is remembered in this browser. Flow brings press-to-jump, fall-line carving and reverts on the banks and bowls, grind boosts, softer landings, and wheel, landing and boost sounds. The mode label shows **· FLOW**. Score attack keeps a separate timed best for Flow runs, so classic bests stay comparable. Holding Ride takes the same rail lines from every practice start in both modes.
+
+## Original mode · 3A.19
+
+Open **Pause → New original mode** or add `?original` to the URL. One jump button does everything. Each jump rolls a flip, big air adds grabs and somersaults, the angle of the board decides the grind, and A / D only spin you in the air. All points go into one combo. The rider starts off the board, so push to step on. Practice starts keep the mode. At Rail gap you need to jump for the first rail. See [what matches the reference and what doesn't](docs/original-mode.md).
+
+### Dockyard
+
+**Pause → Dockyard**, or add `?dockyard` to the URL. This second park is for Original mode only. It has a vertical half-pipe with a spine, a wave that leans past vertical, a crane rail, fans, belts, an aimed launch pad and a low-gravity waterfall. Pause there for eight challenges, a 13-gate run and a 60-second run at 10,000 points. Progress and bests are saved in this browser.
+
+A gamepad works in every mode: left stick or D-pad to ride, any face button except Y, shoulder or trigger to jump, Y to recover and Start to pause. In Original mode you can also hold the right side of a touchscreen to crouch and flick up to jump.
 
 ## Play
 
@@ -136,6 +146,7 @@ Run `PIER_SHARED=1 npm run dev` and open two tabs. Move off the spawn point to s
 - **src/skate.ts** exports Rider, Course, Controls and a 120 Hz step. Feed it a height sampler, bounds, rails and pads in metres. Accumulate seconds from the host update. Pass `crouch` while held and pulse `jump` for one step on release. Call `cancelJump()` on interruption. Copy **src/motion.ts**, **src/box-slide.ts**, **src/rails.ts** and **src/terrain.ts** alongside the controller for motion, contact and prediction. The landing callback receives move and base points. The controller has no browser, rendering or scoring imports.
 - **src/course.ts** supplies the park. Rendering and simulation share the same banks and heights. The original height field is the base layer. Optional `Course.surfaces` supplies floor and swept capsule queries for stacked surfaces. The optional spine describes two adjacent bowls centered at opposite X offsets of one radius. They share a lip at X = 0.
 - **src/rails.ts** accepts the original straight rails or an ordered list of world-space `points` with x, y and z coordinates. Each pair needs horizontal separation. Static path lengths and tangents are cached by rail identity. Use a new object when replacing a path. Landing assistance preserves along-rail velocity, checks the flight and 1.5 m of runout, then checks again within 0.25 seconds of contact. Independent contact tests can recover a missed prediction. See the [rail tests](tests/rail-feel.test.mjs).
+- **src/vert.ts** holds curved walls. Give `Course.walls` a profile, a heading and a length, and the rider rides its flattened sheet. `Course.fans`, `belts`, `light` and a pad's `target` add the moving and low-gravity surfaces. **src/dockyard.ts** uses all of them, and **src/goals.ts** holds the challenges, races and ball without any rendering.
 - **src/mesh.ts** implements those queries using a static Three.js triangle mesh and `three-mesh-bvh`. Pass a world-space BufferGeometry to `new MeshSurfaces(geometry)` once and attach it to the course. Use outward-facing triangles, including sides and a bottom for solid decks. The rider uses upward faces within 60° of level for support. Its fourth constructor argument selects the starting elevation when multiple floors overlap. **src/bridge.ts** supplies the playable example.
 - **src/rails.ts** also exports Cable. Create one per span per run. Advance each cable by one fixed step before ticking the rider. Pass the same objects to the renderer. A powered polyline uses `drive` with a start distance, target speed and acceleration. See [advanced line tests](tests/advanced-lines.test.mjs).
 - **src/terrain.ts** samples the center and four corners of the board, tracks slope changes and predicts touchdown. Mesh walls and ceilings use an upright capsule with a 0.22 m radius, extending from 0.15 m to 1.95 m above the board. This clearance fits the Tideline avatar. The base sampler still represents continuous rideable terrain. Use mesh colliders for walls and overhangs.
@@ -145,7 +156,7 @@ Run `PIER_SHARED=1 npm run dev` and open two tabs. Move off the spawn point to s
 
 ## Experimental headset path
 
-Serve over HTTPS or a trusted localhost connection on an immersive VR browser. From pause select **Enter VR** to start a first-person run from the current start. Select Trick Session before entering VR for manual trick controls. The experimental mapping uses the first and second face buttons on the right controller for Flip and Grab, and the corresponding left buttons for Spin and Manual. Point the left stick relative to the direction you face, release to brake, and hold and release either trigger to jump. View direction stays with the headset. Use the system menu to exit. The score HUD and menus are desktop/mobile only. Board pitch, roll and impact compression affect the third-person avatar. The headset keeps control of its orientation. Continuous acceleration, jumps and rebounds have not been validated for Quest comfort or frame rate.
+Serve over HTTPS or a trusted localhost connection on an immersive VR browser. From pause select **Enter VR** to start a first-person run from the current start. Select Trick Session before entering VR for manual trick controls. The experimental mapping uses the first and second face buttons on the right controller for Flip and Grab, and the corresponding left buttons for Spin and Manual. Point the left stick relative to the direction you face, release to brake, and hold and release either trigger to jump. View direction stays with the headset. Use the system menu to exit. A panel below your view shows the score, the line, the race clock and an arrow to the next gate. Menus are desktop/mobile only. Board pitch, roll and impact compression affect the third-person avatar. The headset keeps control of its orientation. Continuous acceleration, jumps and rebounds have not been validated for Quest comfort or frame rate.
 
 ## Verify
 

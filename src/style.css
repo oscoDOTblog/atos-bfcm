@@ -275,6 +275,122 @@ dialog button {
   grid-column: 1 / -1;
   color: var(--accent);
 }
+.location i {
+  font-style: normal;
+}
+#race,
+#banner {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+#race {
+  top: var(--gap);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 18px;
+  background: var(--panel);
+  border: 1px solid #ffffff26;
+  border-radius: 14px;
+  font-style: italic;
+}
+#race strong {
+  display: block;
+  font-size: 26px;
+  letter-spacing: -1px;
+  font-variant-numeric: tabular-nums;
+}
+#race small {
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: #dadcee;
+}
+#raceLeft {
+  min-width: 3ch;
+  font-size: 22px;
+  text-align: right;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+#raceLeft.low {
+  color: #ff6747;
+}
+#arrow {
+  width: 26px;
+  fill: #18fcdc;
+}
+#banner {
+  top: 32%;
+  width: min(86vw, 640px);
+  text-align: center;
+  text-transform: uppercase;
+  font-style: italic;
+  filter: drop-shadow(0 4px var(--dark));
+}
+#banner.small {
+  top: 12%;
+}
+#banner.small strong {
+  font-size: clamp(16px, 2.6vw, 28px);
+  letter-spacing: 0;
+}
+#banner small {
+  display: block;
+  font-size: 14px;
+  letter-spacing: 2px;
+}
+#banner strong {
+  font-size: clamp(26px, 5vw, 60px);
+  line-height: 1.05;
+  letter-spacing: -1px;
+  color: var(--accent);
+}
+#banner small,
+#banner strong {
+  -webkit-text-stroke: 5px var(--dark);
+  paint-order: stroke fill;
+}
+#goalList {
+  grid-column: 1 / -1;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.35;
+}
+#goalList li {
+  padding: 3px 0 3px 24px;
+  position: relative;
+}
+#goalList li:before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 5px;
+  width: 11px;
+  height: 11px;
+  border: 2px solid #8f93b8;
+  border-radius: 50%;
+}
+#goalList li.done:before {
+  border-color: #18fcdc;
+  background: #18fcdc;
+}
+#goalList span {
+  color: var(--accent);
+}
+.practice em {
+  display: block;
+  font-size: 11px;
+  font-weight: normal;
+  color: #d3d4ec;
+}
+dialog {
+  max-height: 92dvh;
+  overflow-y: auto;
+}
 dialog::backdrop {
   background: #0d13266b;
   backdrop-filter: blur(5px);
@@ -356,6 +472,14 @@ h1 {
     margin: 9px 0;
     padding: 5px;
   }
+  #race {
+    top: 92px;
+    padding: 5px 12px;
+    gap: 9px;
+  }
+  #race strong {
+    font-size: 19px;
+  }
   .stats {
     gap: 4px;
     flex-wrap: wrap;
@@ -417,6 +541,19 @@ h1 {
   .practice {
     margin-top: 10px;
   }
+}
+#original {
+  background: #7a3fa0;
+}
+#original:hover {
+  background: #8f4fb8;
+}
+.original .chips {
+  display: none;
+}
+#stance {
+  margin-left: 6px;
+  color: var(--accent);
 }
 #tricks {
   background: #126b70;

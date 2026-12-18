@@ -9,6 +9,8 @@ export interface Tape {
   start: Run['start'] & { y: number }
   tricks: boolean
   timed: boolean
+  // Original mode rolls its tricks from this seed.
+  original?: number
   intended?: number[]
   ticks: number
   changes: { tick: number; input: Controls }[]
@@ -41,6 +43,7 @@ export class Recording {
       start: { ...run.start, y: run.rider.y },
       tricks: !!run.tricks,
       timed: run.timed,
+      original: run.original?.seed,
       ticks: 0,
       changes: [],
     }
@@ -113,7 +116,7 @@ export function playback(tape: Tape) {
 
 export function replay(tape: Tape, hz: number, build: string) {
   if (!(hz > 0 && hz <= 1000)) throw new RangeError('Invalid render rate')
-  const run = new Run(tape.start, tape.tricks)
+  const run = new Run(tape.start, tape.tricks, false, tape.original !== undefined, tape.original)
   run.timed = tape.timed
   const trace = new Recording(run, build)
   const input = playback(tape)

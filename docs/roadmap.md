@@ -2,7 +2,7 @@
 
 **Next playable goal** · At Rail gap, a player can aim for a rail, feel the catch immediately, carry speed over the gap and choose whether to stay on the line or pop away. Then give that line a reason to play again with a timed route and a one-minute trick challenge.
 
-**Status** · Phases 3A.7–3A.10 are implemented on `dev/physics-v2`. Phase 3A.11 has automated and browser results. Player preference and Quest tests remain open. See the [replay lab and comparison](physics-v2.md). The [standalone rail playground](../README.md#rail-playground) now hosts the 3A.12–3A.13 experiment. Hold Phase 3B until the controller is validated.
+**Status** · Phases 3A.7–3A.18 are merged. [Original mode](original-mode.md) is 3A.19. Its second park, the Dockyard, adds vert, special surfaces and goals (3A.20–3A.21). Phase 3A.11 has automated and browser results. Player preference and Quest tests remain open. See the [replay lab and comparison](physics-v2.md). The [standalone rail playground](../README.md#rail-playground) now hosts the 3A.12–3A.13 experiment. Hold Phase 3B until the controller is validated.
 
 | Order | What changes for the player | Decision |
 | --- | --- | --- |
@@ -73,6 +73,14 @@ Run the same starts on the baseline and candidate. Alternate which build goes fi
 | 3A.16 · Movement sandbox | In the playground as **Sandbox**. Quarter pipes, bowl, funbox, platform, pyramid, ledges and rails, plus fall-line steering, reverts and height-field walls behind **Flow mechanics**. [Sandbox](../README.md#sandbox--3a16). | Five minutes of random steering never stalls and reaches the bowl floor and the decks. Then judge by hand: are you still skating ten minutes later? |
 | 3A.17 · Game feel | In the playground. Steel and concrete sparks, wheel trails above 9 m/s, synthesized wheel, grind, catch, landing, boost and revert sounds, and a clean-landing pulse. [Game feel](../README.md#game-feel--3a17). | Feedback reads at speed without hiding the landing. Sounds stay pleasant over ten minutes. |
 | 3A.18 · Integration | Opt-in on the pier through **Pause → Flow rider** or `?flow`. [Flow rider on the pier](../README.md#flow-rider-on-the-pier--3a18). Classic stays the default, and Flow keeps its own timed best. | Same rail lines with held Ride from every practice start. Twenty seconds of weaving from each start needs no recovery. Still open: hand playtests, touch and Quest frame time, then choose whether Flow becomes the default. |
+
+## 3A.19–3A.21 · Match the reference mechanics
+
+| Phase | Scope | Ready when |
+| --- | --- | --- |
+| 3A.19 · Original mode | One jump button, automatic tricks, the reference's grind selection, switch, standing tricks and a single combo. [Details and known differences](original-mode.md). | Tests cover the odds, timing and scoring. Still open: hand playtests on keyboard, touch and Quest. |
+| 3A.20 · Vert air | Walls past 60°, launches that drop back into the same transition, uphill gravity and lip damping, riding past vertical. | A rider airs a quarter pipe, spins and lands back in it. Grabs, multi-flips and somersaults appear in normal play. |
+| 3A.21 · Special surfaces | Wind vents, launch pads with a set landing spot, a powered launch rail and moving conveyors. | Each one behaves the same from every entry speed the rider can reach. |
 
 ## 3B · Give the player a reason to retry
 

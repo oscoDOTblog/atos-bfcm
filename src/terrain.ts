@@ -1,5 +1,6 @@
 import type { Course } from './skate.ts'
 import { clamp, gravity } from './motion.ts'
+import { wallHit, type Wall } from './vert.ts'
 
 export interface Hit {
   fraction: number
@@ -66,8 +67,9 @@ export function rollSpeed(
   pitch: number,
   nextPitch: number,
   lean: number,
+  weight = 1,
 ) {
-  const energy = Math.max(0, speed * speed - 2 * slopeGravity * rise)
+  const energy = Math.max(0, speed * speed - 2 * slopeGravity * weight * rise)
   const descent = Math.min(0, pitch)
   const bend = Math.max(0, Math.min(0, nextPitch) - descent)
   const pump = 0.55 * bend * clamp(1 - 2 * Math.abs(lean)) * clamp((11.25 - speed) / 3.75)
@@ -80,6 +82,8 @@ export interface Landing {
   y: number
   z: number
   blocked: boolean
+  // Where it meets a curved wall.
+  on?: { wall: Wall; s: number; t: number }
 }
 
 // Use the same capsule for the approach and actual movement. Bracket the
@@ -93,6 +97,9 @@ export function predict(
   vy: number,
   vz: number,
   end = 3,
+  g = gravity,
+  // Air off a curved wall starts against its deck, so it only looks for floors.
+  solid = true,
 ): Landing | undefined {
   let prev = 0,
     lastY = y
@@ -100,15 +107,28 @@ export function predict(
     const t = Math.min(end, prev + 0.04)
     const px = x + vx * t,
       pz = z + vz * t,
-      py = y + (vy - 0.5 * gravity * t) * t
-    const hit = track.surfaces?.sweep(
-      x + vx * prev,
-      lastY,
-      z + vz * prev,
-      vx * (t - prev),
-      py - lastY,
-      vz * (t - prev),
-    )
+      py = y + (vy - 0.5 * g * t) * t
+    const curve =
+      track.walls &&
+      wallHit(
+        track.walls,
+        { x: x + vx * prev, y: lastY, z: z + vz * prev },
+        { x: px, y: py, z: pz },
+      )
+    if (curve) {
+      const p = curve.wall.point(curve.s, curve.t)
+      return { time: prev + curve.fraction * (t - prev), ...p, blocked: false, on: curve }
+    }
+    const hit =
+      solid &&
+      track.surfaces?.sweep(
+        x + vx * prev,
+        lastY,
+        z + vz * prev,
+        vx * (t - prev),
+        py - lastY,
+        vz * (t - prev),
+      )
     if (hit) {
       const time = prev + hit.fraction * (t - prev)
       return {
@@ -126,7 +146,7 @@ export function predict(
       for (let i = 0; i < 6; i++) {
         const m = (lo + hi) / 2
         if (
-          y + (vy - 0.5 * gravity * m) * m <=
+          y + (vy - 0.5 * g * m) * m <=
           floorAt(track, x + vx * m, z + vz * m, Math.max(lastY, py) + 0.15)
         )
           hi = m
